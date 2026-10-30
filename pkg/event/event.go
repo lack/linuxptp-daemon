@@ -227,6 +227,7 @@ type DPLLData struct {
 	MaxInSpecOffset          uint64
 	// HoldoverDisabled is true when the DPLL's LocalHoldoverTimeout is 0.
 	HoldoverDisabled bool
+	ModeledHoldover  bool
 }
 
 func (*DPLLData) eventData() {}

@@ -47,6 +47,7 @@ type DataDetails struct {
 	HasProcessStatus   bool
 	OutOfSpec          bool
 	FrequencyTraceable bool
+	ModeledHoldover    bool
 }
 
 // UpdateState .. update process state
@@ -124,6 +125,7 @@ func (d *Data) addEvent(event Event) {
 	var offset int64
 	var hasOffset bool
 	var outOfSpec, frequencyTraceable bool
+	var modeledHoldover bool
 	var leading bool
 
 	switch data := event.Data.(type) {
@@ -146,6 +148,7 @@ func (d *Data) addEvent(event Event) {
 		sourceLost = data.SourceLost
 		outOfSpec = data.OutOfSpec
 		frequencyTraceable = data.FrequencyTraceable
+		modeledHoldover = data.ModeledHoldover
 		if data.Offset != nil {
 			offset = *data.Offset
 			hasOffset = true
@@ -167,6 +170,7 @@ func (d *Data) addEvent(event Event) {
 				dd.SourceLost = sourceLost
 				dd.OutOfSpec = outOfSpec
 				dd.FrequencyTraceable = frequencyTraceable
+				dd.ModeledHoldover = modeledHoldover
 				dd.ClockType = event.ClockType
 				dd.Time = event.Time
 				dd.LogData = event.GetLogData()
@@ -194,6 +198,7 @@ func (d *Data) addEvent(event Event) {
 		SourceLost:         sourceLost,
 		OutOfSpec:          outOfSpec,
 		FrequencyTraceable: frequencyTraceable,
+		ModeledHoldover:    modeledHoldover,
 	}
 	if d.Window == nil && hasOffset {
 		details.Offset = offset

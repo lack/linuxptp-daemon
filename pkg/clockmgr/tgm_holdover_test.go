@@ -21,6 +21,7 @@ func TestTGMHoldoverClassOnlyMetricsAndIPC(t *testing.T) {
 	classGauge := prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "test_tgm_class"}, []string{"process", "node", "config"})
 	cache := ipc.NewCache(64)
 	manager := Init("test-node", make(chan event.Event, 64), nil, stateGauge, classGauge, cache)
+	t.Cleanup(manager.RemoveAllClocks)
 	gm, err := clock.NewGM("ts2phc.0.config", func() int { return 37 }, &pmc.MockClient{})
 	require.NoError(t, err)
 	require.NoError(t, manager.AddClock(gm))

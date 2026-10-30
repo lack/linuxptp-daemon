@@ -14,7 +14,7 @@ import (
 )
 
 func TestGMHoldoverQualityAndClassOnlyEvents(t *testing.T) {
-	gm, recorder, _ := newTestGMClock()
+	gm, recorder, _ := newTestGMClock(t)
 	gm.data = []*event.Data{
 		gmData(event.GNSS, event.PTP_LOCKED), gmData(event.TS2PHC, event.PTP_LOCKED),
 	}
@@ -64,40 +64,47 @@ func TestGMAnnounceTraceabilityMatrix(t *testing.T) {
 		{protocol.ClockClassOutOfSpec, false, true}, {protocol.ClockClassFreerun, false, false},
 	} {
 		t.Run(fmt.Sprintf("class%d", sample.class), func(t *testing.T) {
-			gm, _, mock := newTestGMClock()
+			gm, _, mock := newTestGMClock(t)
 			gm.syncState.ClockClass = sample.class
-			gm.announcedClockClass = sample.class
 			mock.GMSettingsResult.ClockQuality.ClockClass = sample.class
 			mock.GMSettingsResult.TimePropertiesDS.TimeTraceable = !sample.time
 			mock.GMSettingsResult.TimePropertiesDS.FrequencyTraceable = !sample.freq
 			gm.announceClockClassIfChanged(event.Event{}, gm.syncState)
+			waitGM(t, gm)
 			calls := mock.SnapshotSetCalls()
 			require.Len(t, calls, 1)
 			desired := *calls[0].GMSettings
 			require.Equal(t, sample.time, desired.TimePropertiesDS.TimeTraceable)
 			require.Equal(t, sample.freq, desired.TimePropertiesDS.FrequencyTraceable)
-			mock.GMSettingsResult = desired
+			mock.SetGMSettingsResponse(desired, nil, nil)
 			getCalls := len(mock.SnapshotGetCalls())
 			gm.announceClockClassIfChanged(event.Event{}, gm.syncState)
 			require.Len(t, mock.SnapshotSetCalls(), 1, "correct settings must not be rewritten")
 			require.Len(t, mock.SnapshotGetCalls(), getCalls, "steady samples must not poll PMC repeatedly")
-			gm.lastTraceabilityCheck = time.Now().Add(-time.Second)
-			gm.announceClockClassIfChanged(event.Event{}, gm.syncState)
-			require.Len(t, mock.SnapshotGetCalls(), getCalls+1, "same-class verification resumes after one second")
+			advanceGM(t, gm.reconciler)
+			require.Eventually(t, func() bool { return len(mock.SnapshotGetCalls()) == getCalls+1 }, time.Second, time.Millisecond,
+				"same-class verification resumes without another event")
 		})
 	}
 }
 
 func TestGMAnnounceRetriesFailedSameClassCorrection(t *testing.T) {
-	gm, _, mock := newTestGMClock()
+	gm, _, mock := newTestGMClock(t)
 	gm.syncState.ClockClass = fbprotocol.ClockClass7
-	gm.announcedClockClass = fbprotocol.ClockClass7
 	mock.GMSettingsResult.ClockQuality.ClockClass = fbprotocol.ClockClass7
 	mock.SetGMSettingsErr = errors.New("PMC unavailable")
 	gm.announceClockClassIfChanged(event.Event{}, gm.syncState)
+	require.Eventually(t, func() bool {
+		gm.reconciler.mu.Lock()
+		defer gm.reconciler.mu.Unlock()
+		return gm.reconciler.backoff != 0
+	}, time.Second, time.Millisecond)
 	require.Len(t, mock.SnapshotSetCalls(), 1)
-	mock.SetGMSettingsErr = nil
+	mock.SetGMSettingsResponse(mock.GMSettingsResult, nil, nil)
 	gm.announceClockClassIfChanged(event.Event{}, gm.syncState)
+	require.Len(t, mock.SnapshotSetCalls(), 1, "events do not bypass retry delay")
+	advanceGM(t, gm.reconciler)
+	waitGM(t, gm)
 	require.Len(t, mock.SnapshotSetCalls(), 2)
 	require.True(t, mock.SnapshotSetCalls()[1].GMSettings.TimePropertiesDS.TimeTraceable)
 }

@@ -140,8 +140,32 @@ func TestTGMModelDoesNotRequireMeasuredOffset(t *testing.T) {
 	require.Equal(t, event.PTP_HOLDOVER, dpll.state)
 	ev := <-events
 	require.Nil(t, ev.Data.(*event.DPLLData).Offset)
+	require.True(t, ev.Data.(*event.DPLLData).ModeledHoldover)
 	dpll.evaluateModeledHoldover(dpll.holdoverGeneration, dpll.holdoverStart.Add(101*time.Second))
 	require.Equal(t, event.PTP_FREERUN, dpll.state)
+}
+
+func TestTGMModeledProvenanceDoesNotReplaceMeasurementOrMarkHardware(t *testing.T) {
+	for _, flags := range []Flag{0, FlagNoPhaseOffset, FlagOnlyPhaseStatus} {
+		dpll := newModeledDPLL(t)
+		events := make(chan event.Event, 16)
+		dpll.processConfig.EventChannel = events
+		dpll.flags = flags
+		dpll.phaseOffset = 500
+		prepareModeledEpisode(dpll, holdoverModelFunc(func(time.Duration) (int64, error) { return 50, nil }))
+		dpll.modeledOffset = 50
+		dpll.sendDpllEvent()
+		sample := (<-events).Data.(*event.DPLLData)
+		require.Equal(t, flags != FlagOnlyPhaseStatus, sample.ModeledHoldover)
+		if dpll.hasFlag(FlagNoPhaseOffset) {
+			require.Nil(t, sample.Offset)
+		} else {
+			require.Equal(t, int64(500), *sample.Offset)
+		}
+		dpll.endModeledHoldover()
+		dpll.sendDpllEvent()
+		require.False(t, (<-events).Data.(*event.DPLLData).ModeledHoldover)
+	}
 }
 
 func TestTGMReplaceModelPreservesEpisode(t *testing.T) {

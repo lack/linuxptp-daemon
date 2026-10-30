@@ -875,6 +875,7 @@ func (d *DpllConfig) sendDpllEvent() {
 		ToFreeRunThreshold:       d.LocalMaxHoldoverOffSet,
 		MaxInSpecOffset:          d.MaxInSpecOffset,
 		HoldoverDisabled:         d.LocalHoldoverTimeout == 0,
+		ModeledHoldover:          d.usesHoldoverModel() && d.onHoldover,
 	}
 	if !d.hasFlag(FlagNoFreqencyStatus) {
 		dpllData.FrequencyStatus = utils.ToPtr[int64](d.frequencyStatus)

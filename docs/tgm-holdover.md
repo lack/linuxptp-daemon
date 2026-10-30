@@ -12,8 +12,27 @@ The GNSS-leading T-GM reports four composite states using existing metrics:
 The metric labels and PTP lock-state enumeration are unchanged. A class 7 to
 class 140 transition publishes a clock-class notification, not a false PTP
 lock-state change. GNSS source loss does not override valid DPLL holdover.
-Unchanged-state traceability settings are verified at most once per second;
-class/accuracy changes and failed corrections bypass that bound.
+GM announce settings are reconciled by one asynchronous worker per clock, not
+by the locked event-processing path. Immutable desired settings coalesce to the
+latest value. Reconciliation attempts start no more than once per second, each
+with at most one GET and one SET; failures retry on an
+independent exponential timer (1, 2, 4, ... up to 30 seconds), without needing
+another telemetry event. Reset generations and desired revisions reject stale
+GET results and SET acknowledgments. Supersession cancels active I/O, but a SET
+already delivered to ptp4l cannot be recalled; the next reconciliation corrects
+it. Removal, replacement and shutdown cancel and join transport cleanup outside
+the clock manager lock. The GM transport uses cancellable, reaped PMC batch
+processes with owned temporary local socket paths, cleaned after process exit,
+and requires a complete response even if the process exits zero. Each attempt
+refreshes the synchronized UTC-offset provider so a leap boundary does not
+require another telemetry event to avoid restoring a stale UTC offset.
+
+For modeled GNSS T-GM holdover, classes 7 and 140 advertise clock accuracy
+Unknown (`0xFE`) and variance `0xffff`, as specified in T-GM sections 8.2/8.3.
+The estimate is not a measured phase error: DPLL event offsets remain measured
+values, or nil on hardware without that measurement. Non-model hardware retains
+its existing accuracy behavior. Locked class 6 and free-run class 248 retain
+their existing accuracy and variance policies.
 
 ## Limits and disabled holdover
 
