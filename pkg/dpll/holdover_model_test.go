@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/k8snetworkplumbingwg/linuxptp-daemon/pkg/config"
+	"github.com/k8snetworkplumbingwg/linuxptp-daemon/pkg/event"
 	"github.com/stretchr/testify/require"
 )
 
@@ -23,6 +25,43 @@ func TestLinearHoldoverModelUnitsAndRounding(t *testing.T) {
 		require.NoError(t, estimateErr)
 		require.Equal(t, sample.offset, offset)
 	}
+}
+
+func TestLegacyTBCUsesSharedHoldoverModel(t *testing.T) {
+	called := make(chan struct{}, 1)
+	finished := make(chan struct{})
+	dpll := &DpllConfig{
+		LocalHoldoverTimeout:   10,
+		LocalMaxHoldoverOffSet: 100,
+		MaxInSpecOffset:        50,
+		dependsOn:              []event.EventSource{event.PTP4l},
+		onHoldover:             true,
+		holdoverCloseCh:        make(chan bool),
+		processConfig: config.ProcessConfig{
+			ClockType: event.TBC, ConfigName: "ptp4l.0.config", EventChannel: make(chan event.Event, 8),
+		},
+	}
+	dpll.holdoverModel = holdoverModelFunc(func(elapsed time.Duration) (int64, error) {
+		require.Greater(t, elapsed, time.Duration(0))
+		called <- struct{}{}
+		return 25, nil
+	})
+	go func() {
+		dpll.holdover()
+		close(finished)
+	}()
+	select {
+	case <-called:
+	case <-time.After(3 * time.Second):
+		t.Fatal("T-BC holdover did not evaluate the shared model")
+	}
+	dpll.holdoverCloseCh <- true
+	select {
+	case <-finished:
+	case <-time.After(3 * time.Second):
+		t.Fatal("T-BC holdover did not stop")
+	}
+	require.Equal(t, int64(25), dpll.PhaseOffset())
 }
 
 func TestLinearHoldoverModelInvalidInputs(t *testing.T) {

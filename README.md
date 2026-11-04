@@ -26,6 +26,12 @@ actionable match explanation on failure. If an explicitly configured matcher
 fails to resolve, profile setup aborts rather than starting GPSD with the default
 `/dev/gnss0` or another fallback device.
 
+DPLL holdover offset estimation uses a shared `HoldoverModel` for T-GM and
+PTP/PPS-led T-BC operation. Both currently use the same linear estimator, while
+each clock type retains its own holdover state machine and transitions. See
+[`docs/tgm-holdover.md`](docs/tgm-holdover.md) for estimator semantics and the
+T-GM state behavior.
+
 ## Quick Start
 
 ### Create namespace and ServiceAccount

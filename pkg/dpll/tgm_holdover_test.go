@@ -277,6 +277,7 @@ func TestTGMModelScopeAndStartup(t *testing.T) {
 	dpll.flags = 0
 	dpll.processConfig.ClockType = event.TBC
 	require.False(t, dpll.usesHoldoverModel())
+	require.NoError(t, dpll.ReplaceHoldoverModel(holdoverModelFunc(func(time.Duration) (int64, error) { return 0, nil })))
 }
 
 func TestTGMUsesInjectedModelAcrossTriggers(t *testing.T) {

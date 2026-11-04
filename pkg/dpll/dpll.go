@@ -464,10 +464,22 @@ func NewDpll(clockId uint64, localMaxHoldoverOffSet, localHoldoverTimeout, maxIn
 		glog.Warningf("Partial monitoring detected for %s clockId %#x: %v", iface, clockId, flagStrings)
 	}
 
-	// time to reach maxnInSpecOffset
-	if !d.usesHoldoverModel() && localHoldoverTimeout > 0 && localMaxHoldoverOffSet > 0 {
-		d.slope = float64(localMaxHoldoverOffSet) / float64(localHoldoverTimeout)
-		d.timer = int64(math.Round(float64(d.MaxInSpecOffset) / d.slope))
+	// Every DPLL uses the same estimator for its holdover offset. The clock-type
+	// specific state machines decide how that estimate affects reported state.
+	if localHoldoverTimeout > 0 && localMaxHoldoverOffSet > 0 &&
+		localHoldoverTimeout <= uint64(math.MaxInt64/int64(time.Second)) {
+		model, err := NewLinearHoldoverModel(localMaxHoldoverOffSet, time.Duration(localHoldoverTimeout)*time.Second)
+		if err != nil {
+			glog.Errorf("failed to create linear holdover model for %s: %v", iface, err)
+		} else {
+			d.holdoverModel = model
+			if !d.usesHoldoverModel() {
+				if linear, ok := model.(linearHoldoverModel); ok {
+					d.slope = linear.slope
+					d.timer = int64(math.Round(float64(d.MaxInSpecOffset) / d.slope))
+				}
+			}
+		}
 	}
 	glog.Infof("slope %f ns/s, in spec offset %d ns, in spec timer %d /sec Max timer %d /s",
 		d.slope, d.MaxInSpecOffset, d.timer, d.LocalHoldoverTimeout)
@@ -961,8 +973,26 @@ func (d *DpllConfig) holdover() {
 	for timeout := time.After(time.Duration(int64(d.LocalHoldoverTimeout) * int64(time.Second))); ; {
 		select {
 		case <-ticker.C:
-			d.phaseOffset = int64(math.Round((d.slope) * time.Since(start).Seconds()))
-			glog.Infof("(%s) time since holdover start %f, offset %d nanosecond holdover %s", d.iface, time.Since(start).Seconds(), d.phaseOffset, strconv.FormatBool(d.onHoldover))
+			elapsed := time.Since(start)
+			d.RLock()
+			model := d.holdoverModel
+			d.RUnlock()
+			var offset int64
+			var err error
+			if model != nil {
+				offset, err = estimateHoldoverOffset(model, elapsed)
+			}
+			if err != nil {
+				glog.Errorf("%s: invalid holdover estimate %d: %v", d.iface, offset, err)
+				d.inSpec = false
+				d.sourceLost = true
+				d.state = event.PTP_FREERUN
+				d.phaseOffset = FaultyPhaseOffset
+				d.sendDpllEvent()
+				return
+			}
+			d.phaseOffset = offset
+			glog.Infof("(%s) time since holdover start %f, offset %d nanosecond holdover %s", d.iface, elapsed.Seconds(), d.phaseOffset, strconv.FormatBool(d.onHoldover))
 			if d.hasGNSSAsSource() {
 				//nolint:all
 				if d.frequencyTraceable {

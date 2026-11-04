@@ -30,8 +30,8 @@ func (d *DpllConfig) ReplaceHoldoverModel(model HoldoverModel) error {
 	}
 	d.Lock()
 	defer d.Unlock()
-	if !d.usesHoldoverModel() {
-		return fmt.Errorf("holdover model requires a leading GNSS T-GM DPLL")
+	if d.hasFlag(FlagOnlyPhaseStatus) {
+		return fmt.Errorf("holdover model is not applicable to hardware-slaved DPLL configuration")
 	}
 	d.holdoverModel = model
 	d.modelRevision++
@@ -138,13 +138,13 @@ func (d *DpllConfig) evaluateModeledHoldover(generation uint64, now time.Time) {
 	model, revision := d.holdoverModel, d.modelRevision
 	elapsed := now.Sub(d.holdoverStart)
 	d.Unlock()
-	offset, err := model.Estimate(elapsed)
+	offset, err := estimateHoldoverOffset(model, elapsed)
 	d.Lock()
 	defer d.Unlock()
 	if !d.onHoldover || generation != d.holdoverGeneration || revision != d.modelRevision {
 		return
 	}
-	if err != nil || offset < 0 {
+	if err != nil {
 		glog.Errorf("%s: invalid holdover estimate %d: %v", d.iface, offset, err)
 		d.failModeledHoldover()
 	} else if uint64(offset) > d.LocalMaxHoldoverOffSet {

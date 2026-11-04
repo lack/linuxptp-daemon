@@ -33,3 +33,19 @@ func (model linearHoldoverModel) Estimate(elapsed time.Duration) (int64, error) 
 	}
 	return int64(offset), nil
 }
+
+// estimateHoldoverOffset applies the common HoldoverModel contract used by
+// each clock type's state machine.
+func estimateHoldoverOffset(model HoldoverModel, elapsed time.Duration) (int64, error) {
+	if model == nil {
+		return 0, fmt.Errorf("holdover model is not configured")
+	}
+	offset, err := model.Estimate(elapsed)
+	if err != nil {
+		return 0, err
+	}
+	if offset < 0 {
+		return 0, fmt.Errorf("negative holdover estimate: %d", offset)
+	}
+	return offset, nil
+}

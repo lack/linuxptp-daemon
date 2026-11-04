@@ -76,26 +76,31 @@ offsets remain absent in DPLL events. No new measured-error source or SyncE
 dependency is introduced.
 
 `DpllConfig.ReplaceHoldoverModel` provides a local Go replacement seam, not an
-external configuration or control-plane API. Replacement preserves the current
-episode's elapsed origin, acquired validity and quality latch, then requests a
-new evaluation. It cannot bypass disabled, invalid or non-applicable hardware
-configuration. Nil model references are rejected.
+external configuration or control-plane API. The estimator is shared by T-GM
+and legacy PTP/PPS-led DPLL holdover; each clock type retains its own state
+machine and applies the estimate according to its existing behavior. Replacement
+preserves an active T-GM episode's elapsed origin, acquired validity and quality
+latch, then requests a new evaluation. Legacy holdover picks up a replacement on
+its next periodic evaluation. Replacement cannot bypass disabled, invalid or
+hardware-slaved configurations. Nil model references are rejected.
 
-The DPLL serializes evaluations without holding its state mutex while calling
-the model. Before publishing, it checks both model revision and episode
-generation. In-flight results **and errors** from an old model or episode are
-discarded after replacement, recovery, stop or reset. A current active model
-error fails closed to free run with a diagnostic. A model is never evaluated to
-make holdover decisions while the hardware is actually locked.
+The T-GM state machine serializes model evaluations without holding its state
+mutex while calling the model. Before publishing, it checks both model revision
+and episode generation. In-flight results **and errors** from an old model or
+episode are discarded after replacement, recovery, stop or reset. A current
+active model error fails closed to free run with a diagnostic. A model is never
+evaluated to make T-GM holdover decisions while the hardware is actually locked.
+Legacy PTP/PPS-led DPLL holdover evaluates the same estimator on its existing
+periodic loop and retains its own state transitions.
 
 Resolved holdover configuration is fixed for each DPLL instance; configuration
 reapplication constructs a new instance rather than mutating an active model's
 thresholds or duration.
 
-Qualified reacquisition restores class 6, stops the old episode and clears its
-elapsed/error bookkeeping. A subsequent source loss starts at elapsed zero.
-PTP/PPS-led T-BC, BC/OC timers and hardware-slaved `FlagOnlyPhaseStatus` paths
-retain their existing behavior.
+Qualified T-GM reacquisition restores class 6, stops the old episode and clears
+its elapsed/error bookkeeping. A subsequent source loss starts at elapsed zero.
+T-BC, BC/OC, and hardware-slaved `FlagOnlyPhaseStatus` paths retain their own
+state-machine behavior; T-BC now shares the holdover estimator with T-GM.
 
 The public behavioral reference is the [T-GM specification](https://github.com/ptp-spec-driven/clock-requirements/blob/main/tgm/spec.md),
 especially sections 6.2, 6.4, 6.8, 8 and 12.5.
