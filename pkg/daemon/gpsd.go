@@ -389,6 +389,7 @@ func (g *GPSD) pollForMessages(ublx *ublox.UBlox) error {
 		ublox.NavClockType,
 		ublox.NavStatusType,
 		ublox.NavTimeLsType,
+		ublox.NavSvinType,
 	)
 	defer subscription.Cancel()
 	ublx.UbloxPollInit()
@@ -429,7 +430,8 @@ func (g *GPSD) pollForMessages(ublx *ublox.UBlox) error {
 }
 
 // processGNSSMessage applies one typed ublox message. NAV-CLOCK and NAV-STATUS
-// are emitted only after matching iTOW values; TIMELS is forwarded immediately.
+// are emitted only after matching iTOW values; TIMELS is forwarded immediately,
+// and survey-in updates are logged as they arrive.
 func (g *GPSD) processGNSSMessage(message ublox.Message) bool {
 	switch payload := message.Payload.(type) {
 	case ublox.NavStatus:
@@ -438,6 +440,11 @@ func (g *GPSD) processGNSSMessage(message ublox.Message) bool {
 		g.lastNavClock = &payload
 	case ublox.TimeLs:
 		g.processTimeLs(payload)
+		return false
+	case ublox.SurveyIn:
+		glog.Infof("GNSS survey-in: duration=%d meanX=%d meanY=%d meanZ=%d meanV=%d meanAccuracy=%d observations=%d valid=%t active=%t",
+			payload.Duration, payload.MeanX, payload.MeanY, payload.MeanZ, payload.MeanV,
+			payload.MeanAccuracy, payload.Observations, payload.Valid, payload.Active)
 		return false
 	default:
 		return false

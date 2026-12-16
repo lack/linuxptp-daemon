@@ -162,6 +162,33 @@ func TestProcessGNSSMessageCorrelatesLatestStatusAndClock(t *testing.T) {
 	assert.Equal(t, int64(10), gnssData.Offset)
 }
 
+// TestProcessGNSSMessageAcceptsSurveyIn verifies survey updates are consumed without
+// affecting the NAV-CLOCK/NAV-STATUS correlation that produces GNSS events.
+func TestProcessGNSSMessageAcceptsSurveyIn(t *testing.T) {
+	eventCh := make(chan event.Event, 1)
+	g := &GPSD{processConfig: config.ProcessConfig{EventChannel: eventCh}}
+
+	assert.False(t, g.processGNSSMessage(ublox.Message{
+		Type:    ublox.NavStatusType,
+		Payload: ublox.NavStatus{GPSFix: 3, ITOW: 100},
+	}))
+	assert.False(t, g.processGNSSMessage(ublox.Message{
+		Type: ublox.NavSvinType,
+		Payload: ublox.SurveyIn{
+			Duration: 600, MeanX: 10, MeanY: -20, MeanZ: 30, MeanV: 4,
+			MeanAccuracy: 5, Observations: 601, Valid: true,
+		},
+	}))
+	assert.NotNil(t, g.lastNavStatus)
+	assert.Empty(t, eventCh)
+
+	assert.True(t, g.processGNSSMessage(ublox.Message{
+		Type:    ublox.NavClockType,
+		Payload: ublox.NavClock{Offset: 10, ITOW: 100},
+	}))
+	assert.Len(t, eventCh, 1)
+}
+
 // TestParsedSpoofingStatusMarksNavigationAsSourceLost verifies spoofing status survives parsing and causes daemon source loss.
 func TestParsedSpoofingStatusMarksNavigationAsSourceLost(t *testing.T) {
 	eventCh := make(chan event.Event, 1)

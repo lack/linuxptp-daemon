@@ -162,6 +162,29 @@ func TestParserDecodesTypedMessages(t *testing.T) {
 	}
 }
 
+// TestParserDecodesSurveyIn verifies the fields in a representative TIM-SVIN message.
+func TestParserDecodesSurveyIn(t *testing.T) {
+	messages := ParseMessages([]string{
+		"UBX-TIM-SVIN:\n",
+		"  dur 600 meanX 99772435 meanY -507557958 meanZ 371904696 meanV 86339224\n",
+		"  meanAcc 245 obs 601 valid 1 active 0\n",
+	})
+	require.Len(t, messages, 1)
+	assert.Equal(t, NavSvinType, messages[0].Type)
+
+	survey, ok := messages[0].Payload.(SurveyIn)
+	require.True(t, ok)
+	assert.Equal(t, uint64(600), survey.Duration)
+	assert.Equal(t, int64(99772435), survey.MeanX)
+	assert.Equal(t, int64(-507557958), survey.MeanY)
+	assert.Equal(t, int64(371904696), survey.MeanZ)
+	assert.Equal(t, int64(86339224), survey.MeanV)
+	assert.Equal(t, uint64(245), survey.MeanAccuracy)
+	assert.Equal(t, uint64(601), survey.Observations)
+	assert.True(t, survey.Valid)
+	assert.False(t, survey.Active)
+}
+
 // TestParserDecodesRealWorldTimeLs verifies the fields in a representative TIMELS message.
 func TestParserDecodesRealWorldTimeLs(t *testing.T) {
 	parser := newParser()
