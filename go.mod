@@ -128,3 +128,5 @@ require (
 replace github.com/openshift/api => github.com/openshift/api v0.0.0-20260805215214-cfb63858e9d7
 
 replace github.com/openshift/client-go => github.com/openshift/client-go v0.0.0-20260108185524-48f4ccfc4e13
+
+replace github.com/k8snetworkplumbingwg/ptp-operator => ../../ptp-operator/advanced-gnss-survey-status
