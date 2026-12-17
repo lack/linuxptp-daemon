@@ -122,6 +122,8 @@ func (cmds CommandList) RunAll(withSave bool) []string {
 // and wait time handling.
 type CommandRunner struct {
 	protoVersion string
+	gpsdSource   string
+	ackFilter    MessageFilter
 	receiver     *UBlox
 	commandMu    sync.Mutex
 	issueFn      func(ctx context.Context, cmd Command) (<-chan error, error)
@@ -141,9 +143,11 @@ func NewCommandRunner() (*CommandRunner, error) {
 
 // issueCommand starts a command asynchronously. Its output is intentionally
 // not consumed here; callers receive responses through the receiver broker.
-func (u *UBlox) issueCommand(ctx context.Context, cmd Command) (<-chan error, error) {
-	runner := &CommandRunner{protoVersion: u.protoVersion}
-	args := runner.buildArgs(cmd.Args)
+func (r *CommandRunner) issueCommand(ctx context.Context, cmd Command) (<-chan error, error) {
+	args := r.buildArgs(cmd.Args)
+	if r.gpsdSource != "" {
+		args = append(args, r.gpsdSource)
+	}
 	glog.Infof("ubxtool: running %s", strings.Join(args, " "))
 	process := exec.CommandContext(ctx, UBXCommand, args...)
 	if err := process.Start(); err != nil {
@@ -162,8 +166,16 @@ func (u *UBlox) issueCommand(ctx context.Context, cmd Command) (<-chan error, er
 // path unless they are handled through Poll. Configuration commands use the
 // receiver broker and wait for their ACK-ACK/ACK-NAK responses.
 func (r *CommandRunner) Run(cmd Command) (string, error) {
+	return r.runContext(context.Background(), cmd)
+}
+
+func (r *CommandRunner) runContext(ctx context.Context, cmd Command) (string, error) {
 	args := r.buildArgs(cmd.Args)
 	commands := ackCommandGroups(cmd.Args)
+	if len(commands) == 0 && r.ackFilter != nil {
+		// The survey driver sends one raw UBX-CFG-VALSET packet.
+		commands = []ackCommandGroup{{logString: "UBX-CFG-VALSET", expected: 1}}
+	}
 	if err := validateAckCommandBatch(cmd.Args, commands); err != nil {
 		return "", err
 	}
@@ -174,16 +186,21 @@ func (r *CommandRunner) Run(cmd Command) (string, error) {
 	r.commandMu.Lock()
 	defer r.commandMu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	// Subscribe to all messages so collectAckResponses can detect the first
 	// non-ACK message that terminates an ACK/NAK batch.
-	subscription := r.receiver.Subscribe(ctx)
+	var subscription *Subscription
+	if r.ackFilter != nil {
+		subscription = r.receiver.broker.subscribe(ctx, r.ackFilter, AckAckType, AckNakType)
+	} else {
+		subscription = r.receiver.Subscribe(ctx)
+	}
 	defer subscription.Cancel()
 
 	issue := r.issueFn
 	if issue == nil {
-		issue = r.receiver.issueCommand
+		issue = r.issueCommand
 	}
 	processDone, err := issue(ctx, cmd)
 	if err != nil {
@@ -231,6 +248,10 @@ func (r *CommandRunner) runDirect(args []string) (string, error) {
 // Poll registers for the expected response type, issues a poll command, and
 // waits for the parsed response from the long-running receiver.
 func (r *CommandRunner) Poll(cmd Command, responseType MessageType) (Message, error) {
+	return r.pollContext(context.Background(), cmd, responseType)
+}
+
+func (r *CommandRunner) pollContext(ctx context.Context, cmd Command, responseType MessageType) (Message, error) {
 	if r.receiver == nil {
 		return Message{}, errors.New("ublox poll requires a receiver")
 	}
@@ -238,14 +259,14 @@ func (r *CommandRunner) Poll(cmd Command, responseType MessageType) (Message, er
 	r.commandMu.Lock()
 	defer r.commandMu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	subscription := r.receiver.Subscribe(ctx, responseType)
 	defer subscription.Cancel()
 
 	issue := r.issueFn
 	if issue == nil {
-		issue = r.receiver.issueCommand
+		issue = r.issueCommand
 	}
 	processDone, err := issue(ctx, cmd)
 	if err != nil {

@@ -69,9 +69,8 @@ func (p *parser) feed(line string) []Message {
 func (p *parser) messageComplete() bool {
 	switch p.currentType {
 	case AckAckType, AckNakType:
-		_, hasClassID := fieldValue(p.lines, "clsID")
-		_, hasMessageID := fieldValue(p.lines, "msgID")
-		return hasClassID && hasMessageID
+		_, _, ok := ackIDs(p.lines)
+		return ok
 	default:
 		return false
 	}
@@ -182,7 +181,7 @@ func decodePayload(typ MessageType, lines []string) Payload {
 		}
 	case NavTimeLsType:
 		return *ExtractLeapSec(lines)
-	case NavSvinType:
+	case TimSvinType:
 		return SurveyIn{
 			Duration:     fieldUint64(lines, "dur"),
 			MeanX:        fieldInt64(lines, "meanX", 0),
@@ -195,18 +194,40 @@ func decodePayload(typ MessageType, lines []string) Payload {
 			Active:       fieldBool(lines, "active"),
 		}
 	case AckAckType:
-		return AckAck{
-			ClassID:   fieldUint8(lines, "clsID"),
-			MessageID: fieldUint8(lines, "msgID"),
-		}
+		class, id, _ := ackIDs(lines)
+		return AckAck{ClassID: class, MessageID: id}
 	case AckNakType:
-		return AckNak{
-			ClassID:   fieldUint8(lines, "clsID"),
-			MessageID: fieldUint8(lines, "msgID"),
-		}
+		class, id, _ := ackIDs(lines)
+		return AckNak{ClassID: class, MessageID: id}
 	default:
 		return RawMessage{Type: typ, Lines: append([]string(nil), lines...)}
 	}
+}
+
+// ackIDs accepts both explicit fields and the gpsd rendering of ACK/NAK.
+func ackIDs(lines []string) (uint8, uint8, bool) {
+	class, classOK := fieldUint64Value(lines, "clsID")
+	id, idOK := fieldUint64Value(lines, "msgID")
+	if classOK && idOK && class <= 255 && id <= 255 {
+		return uint8(class), uint8(id), true
+	}
+	for _, line := range lines {
+		for _, token := range strings.Fields(line) {
+			if !strings.HasPrefix(token, "(") || !strings.HasSuffix(token, ")") {
+				continue
+			}
+			left, right, ok := strings.Cut(strings.Trim(token, "()"), ":")
+			if !ok {
+				continue
+			}
+			parsedClass, classErr := parseUint(left, 8)
+			parsedID, idErr := parseUint(right, 8)
+			if classErr == nil && idErr == nil {
+				return uint8(parsedClass), uint8(parsedID), true
+			}
+		}
+	}
+	return 0, 0, false
 }
 
 // fieldValue returns the token following a named rendered field.

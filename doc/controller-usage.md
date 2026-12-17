@@ -1,16 +1,18 @@
 # LinuxPTP Daemon with Kubernetes Controller
 
-This document describes how to use the LinuxPTP daemon with Kubernetes controller support for watching `PtpConfig` and `HardwareConfig` custom resources.
+This document describes how to use the LinuxPTP daemon with Kubernetes controller support for `PtpConfig`, `HardwareConfig`, and [`GnssSurvey`](gnss-survey.md) custom resources.
 
 ## Overview
 
 The LinuxPTP daemon supports three modes of operation:
 
 1. **Legacy File Mode** (`--use-controller=false`): Reads configuration from mounted ConfigMaps (backward compatibility, no controllers)
-2. **Hybrid Mode** (`--use-controller=true --enable-ptpconfig-controller=false`): HardwareConfig controller active, PtpConfig from files (**recommended for safe hwconfig introduction**)
-3. **Full Controller Mode** (`--use-controller=true --enable-ptpconfig-controller=true`): Both PtpConfig and HardwareConfig controllers active
+2. **Hybrid Mode** (`--use-controller=true --enable-ptpconfig-controller=false`): HardwareConfig and GnssSurvey controllers active, PtpConfig from files (**recommended for safe hwconfig introduction**)
+3. **Full Controller Mode** (`--use-controller=true --enable-ptpconfig-controller=true`): PtpConfig, HardwareConfig, and GnssSurvey controllers active
 
 ## Mode Comparison
+
+Install the GnssSurvey CRD and its RBAC before starting in either controller mode. See [GnssSurvey setup](gnss-survey.md).
 
 | Mode | PtpConfig Source | HardwareConfig Source | Use Case |
 |------|------------------|----------------------|----------|
@@ -184,7 +186,7 @@ containers:
 
 ### RBAC Requirements
 
-**Hybrid Mode** (requires HardwareConfig permissions only):
+**Hybrid Mode** (requires HardwareConfig and GnssSurvey permissions):
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -201,9 +203,15 @@ rules:
 - apiGroups: ["ptp.openshift.io"]
   resources: ["hardwareconfigs/status"]
   verbs: ["get", "update", "patch"]
+- apiGroups: ["ptp.openshift.io"]
+  resources: ["gnsssurveys"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["ptp.openshift.io"]
+  resources: ["gnsssurveys/status"]
+  verbs: ["get", "patch"]
 ```
 
-**Full Controller Mode** (requires both PtpConfig and HardwareConfig permissions):
+**Full Controller Mode** (requires PtpConfig, HardwareConfig, and GnssSurvey permissions):
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -226,11 +234,17 @@ rules:
 - apiGroups: ["ptp.openshift.io"]
   resources: ["hardwareconfigs/status"]
   verbs: ["get", "update", "patch"]
+- apiGroups: ["ptp.openshift.io"]
+  resources: ["gnsssurveys"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["ptp.openshift.io"]
+  resources: ["gnsssurveys/status"]
+  verbs: ["get", "patch"]
 ```
 
 ## Command Line Options
 
-- `--use-controller=true/false`: Enable/disable controller manager (required for HardwareConfig support, default: true)
+- `--use-controller=true/false`: Enable/disable the controller manager and its HardwareConfig and GnssSurvey controllers (default: true)
 - `--enable-ptpconfig-controller=true/false`: Enable/disable PtpConfig controller (default: false, uses file-based config)
 - `--linuxptp-profile-path=/path`: Path to read file-based PtpConfig (default: /etc/linuxptp, used when PtpConfig controller is disabled)
 - `--update-interval=30`: Status update interval in seconds

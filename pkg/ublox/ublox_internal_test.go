@@ -170,7 +170,7 @@ func TestParserDecodesSurveyIn(t *testing.T) {
 		"  meanAcc 245 obs 601 valid 1 active 0\n",
 	})
 	require.Len(t, messages, 1)
-	assert.Equal(t, NavSvinType, messages[0].Type)
+	assert.Equal(t, TimSvinType, messages[0].Type)
 
 	survey, ok := messages[0].Payload.(SurveyIn)
 	require.True(t, ok)

@@ -14,8 +14,11 @@ const (
 	NavStatusType MessageType = "UBX-NAV-STATUS"
 	// NavTimeLsType identifies UBX-NAV-TIMELS messages.
 	NavTimeLsType MessageType = "UBX-NAV-TIMELS"
-	// NavSvinType identifies UBX-TIM-SVIN messages.
-	NavSvinType MessageType = "UBX-TIM-SVIN"
+	// TimSvinType identifies UBX-TIM-SVIN messages.
+	TimSvinType MessageType = "UBX-TIM-SVIN"
+	// NavSvinType is the old name for TimSvinType.
+	// Deprecated: Use TimSvinType.
+	NavSvinType = TimSvinType
 	// AckAckType identifies positive UBX command acknowledgements.
 	AckAckType MessageType = "UBX-ACK-ACK"
 	// AckNakType identifies negative UBX command acknowledgements.
@@ -106,7 +109,7 @@ type SurveyIn struct {
 }
 
 // messageType identifies the UBX type represented by a SurveyIn payload.
-func (SurveyIn) messageType() MessageType { return NavSvinType }
+func (SurveyIn) messageType() MessageType { return TimSvinType }
 
 // AckAck contains the class and message IDs of an acknowledged command.
 type AckAck struct {

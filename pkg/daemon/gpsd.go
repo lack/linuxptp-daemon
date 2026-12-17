@@ -14,6 +14,7 @@ import (
 	"github.com/golang/glog"
 	"github.com/k8snetworkplumbingwg/linuxptp-daemon/pkg/config"
 	"github.com/k8snetworkplumbingwg/linuxptp-daemon/pkg/event"
+	"github.com/k8snetworkplumbingwg/linuxptp-daemon/pkg/gnsssurvey"
 	"github.com/k8snetworkplumbingwg/linuxptp-daemon/pkg/leap"
 	"github.com/k8snetworkplumbingwg/linuxptp-daemon/pkg/process"
 	"github.com/k8snetworkplumbingwg/linuxptp-daemon/pkg/ublox"
@@ -67,6 +68,10 @@ type GPSD struct {
 	profile    *ptpv1.PtpProfile
 	conditions map[process.Action]process.Condition
 	wg         sync.WaitGroup
+
+	surveyMu       sync.Mutex // serializes survey commands with receiver retirement
+	surveyReceiver *ublox.SurveyReceiver
+	surveySession  *gnsssurvey.Session
 }
 
 // NewGpsdProcess creates a new GPSD process instance.
@@ -247,6 +252,9 @@ func (g *GPSD) run() {
 				g.state = process.Dead
 			}
 			g.execMutex.Unlock()
+			g.surveyMu.Lock()
+			g.surveySession = nil
+			g.surveyMu.Unlock()
 			if stopping {
 				glog.Infof("Process %s terminated", g.name)
 			} else {
@@ -370,7 +378,13 @@ func (g *GPSD) monitorGNSSEventsWithUblox() {
 					continue
 				}
 			}
+			g.surveyMu.Lock()
+			g.surveyReceiver = ublx.SurveyReceiver(g.serialPort)
+			g.surveyMu.Unlock()
 			err = g.pollForMessages(ublx)
+			g.surveyMu.Lock()
+			g.surveyReceiver, g.surveySession = nil, nil
+			g.surveyMu.Unlock()
 			ublx.UbloxPollStop()
 			if err == nil {
 				return
@@ -389,7 +403,7 @@ func (g *GPSD) pollForMessages(ublx *ublox.UBlox) error {
 		ublox.NavClockType,
 		ublox.NavStatusType,
 		ublox.NavTimeLsType,
-		ublox.NavSvinType,
+		ublox.TimSvinType,
 	)
 	defer subscription.Cancel()
 	ublx.UbloxPollInit()

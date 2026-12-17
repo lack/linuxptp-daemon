@@ -15,10 +15,11 @@ type messageBroker struct {
 }
 
 type messageSubscription struct {
-	id    uint64
-	types map[MessageType]struct{}
-	ch    chan Message
-	done  chan struct{}
+	id     uint64
+	types  map[MessageType]struct{}
+	filter MessageFilter
+	ch     chan Message
+	done   chan struct{}
 
 	mu     sync.RWMutex
 	closed bool
@@ -32,6 +33,10 @@ func newMessageBroker() *messageBroker {
 // Subscribe registers a fan-out subscription. If no message types are
 // supplied, the subscription receives all messages.
 func (b *messageBroker) Subscribe(ctx context.Context, types ...MessageType) *Subscription {
+	return b.subscribe(ctx, nil, types...)
+}
+
+func (b *messageBroker) subscribe(ctx context.Context, filter MessageFilter, types ...MessageType) *Subscription {
 	wanted := make(map[MessageType]struct{}, len(types))
 	for _, typ := range types {
 		wanted[typ] = struct{}{}
@@ -39,10 +44,11 @@ func (b *messageBroker) Subscribe(ctx context.Context, types ...MessageType) *Su
 
 	id := b.nextID.Add(1)
 	sub := &messageSubscription{
-		id:    id,
-		types: wanted,
-		ch:    make(chan Message, subscriptionBufferSize),
-		done:  make(chan struct{}),
+		id:     id,
+		types:  wanted,
+		filter: filter,
+		ch:     make(chan Message, subscriptionBufferSize),
+		done:   make(chan struct{}),
 	}
 
 	b.mu.Lock()
@@ -91,7 +97,9 @@ func (b *messageBroker) Publish(message Message) {
 	b.mu.RUnlock()
 
 	for _, sub := range subs {
-		sub.deliver(message)
+		if sub.filter == nil || sub.filter(message) {
+			sub.deliver(message)
+		}
 	}
 }
 

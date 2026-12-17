@@ -58,7 +58,7 @@ var (
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(ptpv1.AddToScheme(scheme))
-	// Register HardwareConfig types from ptp-operator v2alpha1
+	// Register HardwareConfig and GnssSurvey types from ptp-operator v2alpha1
 	utilruntime.Must(ptpv2alpha1.AddToScheme(scheme))
 }
 
@@ -71,7 +71,7 @@ func (cp *cliParams) flagInit() {
 	flag.IntVar(&cp.pmcPollInterval, "pmc-poll-interval", config.DefaultPmcPollInterval,
 		"Interval for periodical PMC poll")
 	flag.BoolVar(&cp.useController, "use-controller", true,
-		"Use Kubernetes controller manager (required for HardwareConfig support)")
+		"Use Kubernetes controller manager (enables HardwareConfig and GnssSurvey controllers)")
 	flag.BoolVar(&cp.enablePtpConfigController, "enable-ptpconfig-controller", false,
 		"Enable PtpConfig controller to watch PtpConfig CRs (default: false, uses file-based config)")
 	flag.Parse()
@@ -291,6 +291,15 @@ func setupControllerManager(cfg *rest.Config, nodeName string, ptpConfUpdate *da
 	}
 	glog.Info("HardwareConfig controller registered successfully")
 
+	// Like HardwareConfig, GnssSurvey runs whenever the controller manager is active.
+	surveyReconciler := &controller.GnssSurveyReconciler{
+		Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), NodeName: nodeName, Hardware: daemonInstance,
+	}
+	if err = surveyReconciler.SetupWithManager(mgr); err != nil {
+		return nil, fmt.Errorf("unable to create controller for GnssSurvey: %w", err)
+	}
+	glog.Info("GnssSurvey controller registered successfully")
+
 	// Start the manager in a goroutine
 	mgrCtx, mgrCancel := context.WithCancel(context.Background())
 	go func() {
@@ -310,9 +319,9 @@ func setupControllerManager(cfg *rest.Config, nodeName string, ptpConfUpdate *da
 	}, nil
 }
 
-// runFullControllerMode runs in full controller mode with both PtpConfig and HardwareConfig controllers
+// runFullControllerMode watches PtpConfig, HardwareConfig, and GnssSurvey resources.
 func runFullControllerMode(cfg *rest.Config, cp *cliParams, nodeName string, ptpConfUpdate *daemon.LinuxPTPConfUpdate, daemonInstance *daemon.Daemon, ptpClient *ptpclient.Clientset, nodeNameForDevice string, hwconfigs *[]ptpv1.HwConfig, refreshNodePtpDevice *bool, tickerPull *time.Ticker, sigCh chan os.Signal, closeProcessManager chan bool) {
-	glog.Info("Running in full controller mode - PtpConfig and HardwareConfig resources will be watched automatically")
+	glog.Info("Running in full controller mode - watching PtpConfig, HardwareConfig, and GnssSurvey resources")
 
 	// Setup controller manager
 	cmSetup, err := setupControllerManager(cfg, nodeName, ptpConfUpdate, daemonInstance, true, cp.profileDir)
@@ -360,9 +369,9 @@ func runFullControllerMode(cfg *rest.Config, cp *cliParams, nodeName string, ptp
 	}
 }
 
-// runHybridMode runs in hybrid mode with HardwareConfig controller and file-based PtpConfig
+// runHybridMode watches HardwareConfig and GnssSurvey and loads PtpConfig from files.
 func runHybridMode(cfg *rest.Config, cp *cliParams, nodeName string, ptpConfUpdate *daemon.LinuxPTPConfUpdate, daemonInstance *daemon.Daemon, ptpClient *ptpclient.Clientset, nodeNameForDevice string, hwconfigs *[]ptpv1.HwConfig, refreshNodePtpDevice *bool, tickerPull *time.Ticker, sigCh chan os.Signal, closeProcessManager chan bool) {
-	glog.Info("Running in hybrid mode - HardwareConfig controller active, PtpConfig from files")
+	glog.Info("Running in hybrid mode - watching HardwareConfig and GnssSurvey, loading PtpConfig from files")
 
 	// Setup controller manager
 	cmSetup, err := setupControllerManager(cfg, nodeName, ptpConfUpdate, daemonInstance, false, cp.profileDir)
