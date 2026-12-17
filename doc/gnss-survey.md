@@ -4,17 +4,26 @@ The GnssSurvey and HardwareConfig controllers both run when `--use-controller`
 is enabled (the default), with either file-based or controller-managed PTP
 profiles. Install the `ptp.openshift.io/v2alpha1` GnssSurvey CRD from ptp-operator
 before starting the daemon in either controller mode. The daemon service account needs
-`get/list/watch` on `gnsssurveys` and `get/patch` on `gnsssurveys/status` in its PTP
+`create/get/list/watch` on `gnsssurveys` and `get/patch` on `gnsssurveys/status` in its PTP
 namespace. These rules are in `deploy/02-rbac.yaml` for standalone deployments;
 operator-managed deployments need the equivalent operator-managed RBAC.
 
 The target node must already have a PTP profile running GPSD for a u-blox timing
 receiver with CFG-TMODE support. Use the GPSD device name (`gnss0` and
-`/dev/gnss0` are equivalent). Use one resource per receiver; this controller
-requires a single configured GPSD process on the node. Disable any legacy
-HardwareConfig `gnssConfig.init.survey` and remove plugin or initialization
-commands that change the receiver's time mode. Once the controller binds a
-resource to a node/device, use a new resource to target a different node/device.
+`/dev/gnss0` are equivalent). The controller requires a single configured GPSD
+process on the node. Remove plugin or initialization commands that change the
+receiver's time mode. Once the controller binds a resource to a node/device,
+use a new resource to target a different node/device.
+
+If an active `HardwareConfig` specifies `gnssConfig.init.survey` with a positive
+observation time, the daemon creates a `GnssSurvey` for the resolved node and
+device only when no survey exists for that target. It uses the legacy observation
+time as the minimum duration and converts the accuracy from meters to millimeters.
+The generated survey has the largest supported timeout because the legacy
+commands did not enforce a timeout. Existing surveys aren't changed by edits to
+the legacy settings; edit the `GnssSurvey` directly. If more than one resource
+targets the same node/device, only the newest is reconciled (ties go to the
+lexicographically greatest name).
 
 ```yaml
 apiVersion: ptp.openshift.io/v2alpha1
@@ -41,11 +50,17 @@ If the survey exceeds its time budget, the daemon checkpoints the best available
 estimate, marks the survey `Failed`, and disables survey mode. To accept that
 estimate, raise `accLimitMillimeters` so its square covers the reported
 `varianceSquareMillimeters`. The estimate must also meet the minimum duration.
+
 To start over, create a new `GnssSurvey` with a different name for the same node
 and device. The new object takes over the receiver and uses its own duration
 and accuracy settings. The previous object retains its status and any saved
-result. Deleting an object discards that saved result but does not itself stop
-or reset the receiver.
+result.
+
+Deleting a survey discards its saved result but does not itself stop or reset
+the receiver. The next newest survey takes over if one exists. If there are no
+surveys left and `HardwareConfig` still requests a survey, the controller creates
+a new one. To remove the last survey without recreating it, clear the
+`HardwareConfig` observation time first.
 
 To bypass the survey, set `spec.manualCoordinates` with `latitudeE7`,
 `longitudeE7`, and `heightEllipsoidMillimeters`. The phase becomes `ManualFixed`

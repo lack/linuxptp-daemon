@@ -13,8 +13,7 @@ const (
 	// ProtoVersion29dot20 is 29.20
 	ProtoVersion29dot20 = "29.20"
 
-	surveyInModeCommand = "CFG-TMODE-MODE,1"
-	surveyInPollType    = "TIM-SVIN"
+	surveyInPollType = "TIM-SVIN"
 )
 
 // InitConfig contains the GNSS settings that should be applied before
@@ -23,7 +22,7 @@ const (
 type InitConfig struct {
 	AntennaVoltage bool
 	Constellations []Constellation
-	SurveyIn       *SurveyInConfig
+	SurveyIn       *SurveyInConfig // legacy settings for the GnssSurvey controller, not receiver initialization
 	ExtraCommands  CommandList
 }
 
@@ -99,16 +98,6 @@ func BuildInitCommands(protoVersion string, config *InitConfig) CommandList {
 		cmds = append(cmds, cmd)
 	}
 
-	if config.SurveyIn != nil && config.SurveyIn.ObservationTime > 0 {
-		cmds = append(cmds,
-			Command{Args: []string{
-				"-z", fmt.Sprintf("CFG-TMODE-SVIN_MIN_DUR,%d", config.SurveyIn.ObservationTime),
-				"-z", fmt.Sprintf("CFG-TMODE-SVIN_ACC_LIMIT,%d", config.SurveyIn.AccuracyMeters*10000),
-				"-z", surveyInModeCommand,
-			}},
-			Command{Args: []string{"-p", surveyInPollType}, ReportOutput: true},
-		)
-	}
 	cmds = append(cmds, config.ExtraCommands...)
 	return cmds
 }

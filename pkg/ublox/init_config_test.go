@@ -135,26 +135,11 @@ func TestBuildConstellationCommand(t *testing.T) {
 	}
 }
 
-func TestBuildInitCommandsSurveyInSupportsProtocolVersions(t *testing.T) {
-	config := &InitConfig{
-		SurveyIn: &SurveyInConfig{
-			ObservationTime: 600,
-			AccuracyMeters:  5,
-		},
-	}
-	want := CommandList{
-		{Args: []string{
-			"-z", "CFG-TMODE-SVIN_MIN_DUR,600",
-			"-z", "CFG-TMODE-SVIN_ACC_LIMIT,50000",
-			"-z", surveyInModeCommand,
-		}},
-		{Args: []string{"-p", surveyInPollType}, ReportOutput: true},
-	}
-
+func TestBuildInitCommandsDoesNotStartLegacySurvey(t *testing.T) {
+	config := &InitConfig{SurveyIn: &SurveyInConfig{ObservationTime: 600, AccuracyMeters: 5}}
 	for _, protoVersion := range []string{ProtoVersion29dot20, ProtoVersion29dot25} {
 		t.Run(protoVersion, func(t *testing.T) {
-			cmds := BuildInitCommands(protoVersion, config)
-			assert.Equal(t, want, cmds[len(cmds)-len(want):])
+			assert.Equal(t, BuildInitCommands(protoVersion, &InitConfig{}), BuildInitCommands(protoVersion, config))
 		})
 	}
 }
@@ -187,7 +172,7 @@ func TestBuildInitCommands(t *testing.T) {
 			},
 		},
 		{
-			name:         "survey in and extra commands are appended",
+			name:         "only extra commands are appended",
 			protoVersion: ProtoVersion29dot25,
 			config: &InitConfig{
 				AntennaVoltage: true,
@@ -210,12 +195,6 @@ func TestBuildInitCommands(t *testing.T) {
 					"-z", SBASDisabled,
 					"-z", NAVICDisabled,
 				}},
-				{Args: []string{
-					"-z", "CFG-TMODE-SVIN_MIN_DUR,600",
-					"-z", "CFG-TMODE-SVIN_ACC_LIMIT,50000",
-					"-z", surveyInModeCommand,
-				}},
-				{Args: []string{"-p", surveyInPollType}, ReportOutput: true},
 				{Args: []string{"-p", "MON-RF"}, ReportOutput: true},
 			},
 		},

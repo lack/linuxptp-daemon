@@ -2,7 +2,9 @@ package controller
 
 import (
 	"context"
+	"math"
 	"testing"
+	"time"
 
 	"github.com/k8snetworkplumbingwg/linuxptp-daemon/pkg/gnsssurvey"
 	"github.com/k8snetworkplumbingwg/linuxptp-daemon/pkg/ublox"
@@ -20,6 +22,7 @@ type surveyHardwareStub struct {
 	calls   int
 	device  string
 	session *gnsssurvey.Session
+	legacy  *ublox.SurveyInConfig
 }
 
 func (h *surveyHardwareStub) WithGnssSurveyReceiver(ctx context.Context, device string, fn func(context.Context, *gnsssurvey.Session) error) error {
@@ -28,9 +31,17 @@ func (h *surveyHardwareStub) WithGnssSurveyReceiver(ctx context.Context, device 
 	return fn(ctx, h.session)
 }
 
+func (h *surveyHardwareStub) LegacyGnssSurvey() (string, ublox.SurveyInConfig, bool) {
+	if h.legacy == nil {
+		return "", ublox.SurveyInConfig{}, false
+	}
+	return "/dev/gnss0", *h.legacy, true
+}
+
 type surveyReceiverStub struct {
 	gnsssurvey.Receiver
 	starts int
+	fixed  *ublox.FixedPosition
 }
 
 func (r *surveyReceiverStub) StartSurvey(context.Context, int64, int64) error { r.starts++; return nil }
@@ -38,18 +49,29 @@ func (r *surveyReceiverStub) SurveySample(context.Context) (ublox.SurveySample, 
 	return ublox.SurveySample{Active: true, DurationSeconds: 5}, nil
 }
 
+func (r *surveyReceiverStub) SetFixed(_ context.Context, position ublox.FixedPosition, _ int64) error {
+	r.fixed = &position
+	return nil
+}
+
+func (r *surveyReceiverStub) TimeFix(context.Context) (bool, error) { return true, nil }
+
 type gnssSurveyClient struct {
 	client.Client
 	objects map[string]*ptp.GnssSurvey
 	patches int
+	creates int
 }
 
-func (c *gnssSurveyClient) Get(_ context.Context, key client.ObjectKey, obj client.Object, _ ...client.GetOption) error {
-	if survey := c.objects[key.Name]; survey != nil {
-		survey.DeepCopyInto(obj.(*ptp.GnssSurvey))
-		return nil
+func (c *gnssSurveyClient) Create(_ context.Context, obj client.Object, _ ...client.CreateOption) error {
+	c.creates++
+	survey := obj.(*ptp.GnssSurvey).DeepCopy()
+	if c.objects[survey.Name] != nil {
+		return apierrors.NewAlreadyExists(schema.GroupResource{Group: "ptp.openshift.io", Resource: "gnsssurveys"}, survey.Name)
 	}
-	return apierrors.NewNotFound(schema.GroupResource{Group: "ptp.openshift.io", Resource: "gnsssurveys"}, key.Name)
+	survey.ResourceVersion = "1"
+	c.objects[survey.Name] = survey
+	return nil
 }
 
 func (c *gnssSurveyClient) List(_ context.Context, list client.ObjectList, _ ...client.ListOption) error {
@@ -85,11 +107,10 @@ func TestGnssSurveyReconcilerNodeBindingAndDeletion(t *testing.T) {
 	c := &gnssSurveyClient{objects: map[string]*ptp.GnssSurvey{survey.Name: survey}}
 	receiver := &surveyReceiverStub{}
 	hardware := &surveyHardwareStub{session: gnsssurvey.NewSession(receiver)}
-	r := &GnssSurveyReconciler{Client: c, APIReader: c, NodeName: "worker-1", Hardware: hardware}
-	key := client.ObjectKeyFromObject(survey)
+	r := &GnssSurveyReconciler{Client: c, APIReader: c, NodeName: "worker-1", Namespace: survey.Namespace, Hardware: hardware}
 	step := func() {
 		t.Helper()
-		_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key})
+		_, err := r.Reconcile(ctx, ctrl.Request{})
 		require.NoError(t, err)
 	}
 	step()
@@ -107,14 +128,32 @@ func TestGnssSurveyReconcilerNodeBindingAndDeletion(t *testing.T) {
 	step()
 	require.Equal(t, patches, c.patches, "unchanged telemetry must not write status")
 
-	other := &ptp.GnssSurvey{ObjectMeta: metav1.ObjectMeta{Name: "duplicate", Namespace: key.Namespace}, Spec: survey.Spec}
+	// Legacy parameters never overwrite or replace the existing survey.
+	hardware.legacy = &ublox.SurveyInConfig{ObservationTime: 600, AccuracyMeters: 5}
+	step()
+	require.Zero(t, c.creates)
+	require.Equal(t, int64(10), survey.Spec.MinDurationSeconds)
+	require.Equal(t, 1, receiver.starts)
+
+	other := &ptp.GnssSurvey{ObjectMeta: metav1.ObjectMeta{Name: "newer", Namespace: survey.Namespace, ResourceVersion: "1",
+		CreationTimestamp: metav1.NewTime(time.Unix(2, 0))}, Spec: survey.Spec}
 	other.Spec.DeviceName = "/dev/gnss0"
 	c.objects[other.Name] = other
 	calls := hardware.calls
 	step()
-	require.Equal(t, calls, hardware.calls)
-	require.Equal(t, "DuplicateTarget", meta.FindStatusCondition(survey.Status.Conditions, "ReceiverReady").Reason)
+	require.Equal(t, calls, hardware.calls, "bind the newest survey before any receiver commands")
+	require.Equal(t, ptp.GnssSurveyPhasePending, other.Status.Phase)
+	step()
+	require.Equal(t, calls+1, hardware.calls, "only the newest survey addresses this receiver")
+	require.Equal(t, 2, receiver.starts)
+	delete(c.objects, other.Name)
+	step()
+	require.Equal(t, calls+2, hardware.calls, "deleting the newest selects the older survey")
+	require.Equal(t, 3, receiver.starts, "do not adopt measurements started for the deleted survey")
+	require.Zero(t, c.creates)
 
+	hardware.legacy = nil
+	calls = hardware.calls
 	survey.Spec.DeviceName = "gnss1"
 	step()
 	require.Equal(t, calls, hardware.calls)
@@ -122,4 +161,54 @@ func TestGnssSurveyReconcilerNodeBindingAndDeletion(t *testing.T) {
 	delete(c.objects, survey.Name)
 	step()
 	require.Equal(t, calls, hardware.calls)
+}
+
+func TestLegacySettingsReuseCompletedSurveyAtStartup(t *testing.T) {
+	survey := &ptp.GnssSurvey{
+		ObjectMeta: metav1.ObjectMeta{Name: "saved-survey", Namespace: "openshift-ptp", ResourceVersion: "1"},
+		Spec:       ptp.GnssSurveySpec{NodeName: "worker-0", DeviceName: "gnss0", MinDurationSeconds: 100, MaxDurationSeconds: 200},
+		Status: ptp.GnssSurveyStatus{
+			Phase:               ptp.GnssSurveyPhaseCompleted,
+			Conditions:          []metav1.Condition{{Type: "SurveyTarget", Status: metav1.ConditionTrue, Reason: "Bound", Message: "worker-0:/dev/gnss0"}},
+			SurveyedCoordinates: &ptp.GnssSurveyResult{Coordinates: ptp.Coordinates{LatitudeE7: 420000000, LongitudeE7: -710000000}, HeightEllipsoidMillimeters: 15800},
+		},
+	}
+	c := &gnssSurveyClient{objects: map[string]*ptp.GnssSurvey{survey.Name: survey}}
+	receiver := &surveyReceiverStub{}
+	hardware := &surveyHardwareStub{session: gnsssurvey.NewSession(receiver), legacy: &ublox.SurveyInConfig{ObservationTime: 600, AccuracyMeters: 5}}
+	r := &GnssSurveyReconciler{Client: c, APIReader: c, NodeName: survey.Spec.NodeName, Namespace: survey.Namespace, Hardware: hardware}
+	_, err := r.Reconcile(context.Background(), ctrl.Request{})
+	require.NoError(t, err)
+	require.Zero(t, c.creates)
+	require.Zero(t, receiver.starts)
+	require.Equal(t, &ublox.FixedPosition{LatitudeE7: 420000000, LongitudeE7: -710000000, HeightMillimeters: 15800}, receiver.fixed)
+	require.Equal(t, ptp.GnssSurveyPhaseCompleted, survey.Status.Phase)
+}
+
+func TestMigrateLegacyGnssSurveyWhenMissing(t *testing.T) {
+	ctx := context.Background()
+	c := &gnssSurveyClient{objects: map[string]*ptp.GnssSurvey{}}
+	receiver := &surveyReceiverStub{}
+	hardware := &surveyHardwareStub{session: gnsssurvey.NewSession(receiver), legacy: &ublox.SurveyInConfig{ObservationTime: 600, AccuracyMeters: 5}}
+	r := &GnssSurveyReconciler{Client: c, APIReader: c, NodeName: "worker-0", Namespace: "openshift-ptp", Hardware: hardware}
+	step := func() {
+		t.Helper()
+		result, err := r.Reconcile(ctx, ctrl.Request{})
+		require.NoError(t, err)
+		require.Equal(t, surveyPollInterval, result.RequeueAfter)
+	}
+	step()
+	require.Equal(t, 1, c.creates)
+	require.Len(t, c.objects, 1)
+	require.Zero(t, receiver.starts, "create the CR before issuing hardware commands")
+	for name, survey := range c.objects {
+		require.Contains(t, name, "legacy-gnss-")
+		require.Equal(t, r.Namespace, survey.Namespace)
+		require.Equal(t, ptp.GnssSurveySpec{NodeName: "worker-0", DeviceName: "/dev/gnss0",
+			MinDurationSeconds: 600, MaxDurationSeconds: math.MaxUint32, AccLimitMillimeters: 5000}, survey.Spec)
+	}
+	step()
+	step()
+	require.Equal(t, 1, c.creates)
+	require.Equal(t, 1, receiver.starts)
 }

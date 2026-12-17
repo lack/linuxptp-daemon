@@ -42,11 +42,12 @@ type Receiver interface {
 // Session tracks commands acknowledged on an individual GPSD monitor. Status
 // in Kubernetes is the durable checkpoint. Callers serialize access to Step.
 type Session struct {
-	receiver Receiver
-	owner    string
-	started  time.Time
-	stopped  bool
-	fixed    *fixedConfig
+	receiver      Receiver
+	owner         string
+	started       time.Time
+	stopped       bool
+	fixed         *fixedConfig
+	replacedOwner bool
 }
 
 type fixedConfig struct {
@@ -79,7 +80,7 @@ func (m *Session) Step(ctx context.Context, s *ptp.GnssSurvey) error {
 	meta.RemoveStatusCondition(&status.Conditions, "SurveyParametersAccepted")
 	owner := s.Namespace + "/" + s.Name + "/" + string(s.UID)
 	if m.owner != owner {
-		*m = Session{receiver: m.receiver, owner: owner}
+		*m = Session{receiver: m.receiver, owner: owner, replacedOwner: m.owner != ""}
 	}
 	reason := ""
 	condition := meta.FindStatusCondition(status.Conditions, completeCondition)
@@ -137,6 +138,11 @@ func (m *Session) Step(ctx context.Context, s *ptp.GnssSurvey) error {
 		return nil // This attempt failed; create a new object to survey again.
 	}
 
+	// When an older in-progress survey is selected again, the receiver's
+	// current measurements belong to its previous owner. Don't adopt them.
+	if m.replacedOwner {
+		return m.start(ctx, s)
+	}
 	return m.observeSurvey(ctx, s)
 }
 
@@ -211,6 +217,7 @@ func (m *Session) start(ctx context.Context, s *ptp.GnssSurvey) error {
 		}
 		m.started, m.fixed, m.stopped = time.Now(), nil, false
 	}
+	m.replacedOwner = false
 	resetSurveyStatus(s)
 	s.Status.Phase = ptp.GnssSurveyPhaseSurveying
 	s.Status.ProgressPercent = ptr.To(int32(0))

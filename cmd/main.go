@@ -293,7 +293,8 @@ func setupControllerManager(cfg *rest.Config, nodeName string, ptpConfUpdate *da
 
 	// Like HardwareConfig, GnssSurvey runs whenever the controller manager is active.
 	surveyReconciler := &controller.GnssSurveyReconciler{
-		Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), NodeName: nodeName, Hardware: daemonInstance,
+		Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), NodeName: nodeName,
+		Namespace: daemon.PtpNamespace, Hardware: daemonInstance,
 	}
 	if err = surveyReconciler.SetupWithManager(mgr); err != nil {
 		return nil, fmt.Errorf("unable to create controller for GnssSurvey: %w", err)
