@@ -176,7 +176,7 @@ func TestProcessGNSSMessageAcceptsSurveyIn(t *testing.T) {
 		Type: ublox.TimSvinType,
 		Payload: ublox.SurveyIn{
 			Duration: 600, MeanX: 10, MeanY: -20, MeanZ: 30, MeanV: 4,
-			MeanAccuracy: 5, Observations: 601, Valid: true,
+			Observations: 601, Valid: true,
 		},
 	}))
 	assert.NotNil(t, g.lastNavStatus)

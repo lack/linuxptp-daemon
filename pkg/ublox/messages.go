@@ -102,7 +102,6 @@ type SurveyIn struct {
 	MeanY        int64
 	MeanZ        int64
 	MeanV        int64
-	MeanAccuracy uint64
 	Observations uint64
 	Valid        bool
 	Active       bool

@@ -40,11 +40,16 @@ spec:
 ```
 
 The daemon polls TIM-SVIN for elapsed time, progress, and the receiver's result
-on both supported u-blox F9 TIM protocol versions (29.20 and 29.25). It saves the
-result to status before programming fixed mode, then checks NAV-PVT for a
-time-only fix. The saved result is replayed when the receiver comes back after
-a reboot. Latitude and longitude in status are degrees × 10⁷; ellipsoid height
-and ECEF are in millimeters; variance is in mm².
+on both supported u-blox F9 TIM protocol versions (29.20 and 29.25). While the
+survey is running, `status.currentEstimate` shows the latest usable position and
+variance. It is preliminary and is never used to program fixed mode.
+
+The daemon saves the result to `status.surveyedCoordinates` before programming
+fixed mode, then checks NAV-PVT for a time-only fix. The saved result is replayed
+when the receiver comes back after a reboot. Latitude and longitude in status
+are degrees × 10⁷; ellipsoid height and ECEF are in millimeters; variance is in
+mm². TIM-SVIN reports ECEF in whole centimeters, so those ECEF values appear in
+status as multiples of 10 mm.
 
 If the survey exceeds its time budget, the daemon checkpoints the best available
 estimate, marks the survey `Failed`, and disables survey mode. To accept that

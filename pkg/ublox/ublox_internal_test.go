@@ -167,7 +167,7 @@ func TestParserDecodesSurveyIn(t *testing.T) {
 	messages := ParseMessages([]string{
 		"UBX-TIM-SVIN:\n",
 		"  dur 600 meanX 99772435 meanY -507557958 meanZ 371904696 meanV 86339224\n",
-		"  meanAcc 245 obs 601 valid 1 active 0\n",
+		"  obs 601 valid 1 active 0\n",
 	})
 	require.Len(t, messages, 1)
 	assert.Equal(t, TimSvinType, messages[0].Type)
@@ -179,7 +179,6 @@ func TestParserDecodesSurveyIn(t *testing.T) {
 	assert.Equal(t, int64(-507557958), survey.MeanY)
 	assert.Equal(t, int64(371904696), survey.MeanZ)
 	assert.Equal(t, int64(86339224), survey.MeanV)
-	assert.Equal(t, uint64(245), survey.MeanAccuracy)
 	assert.Equal(t, uint64(601), survey.Observations)
 	assert.True(t, survey.Valid)
 	assert.False(t, survey.Active)

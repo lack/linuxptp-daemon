@@ -56,15 +56,32 @@ func TestSurveyLifecycleAndReplay(t *testing.T) {
 	r.sample = ublox.SurveySample{Active: true, DurationSeconds: 6}
 	require.NoError(t, s.Step(ctx, survey))
 	require.Equal(t, int32(60), *survey.Status.ProgressPercent)
+	require.Nil(t, survey.Status.CurrentEstimate, "no position yet")
+
+	r.sample.HasPosition = true
+	r.sample.YMillimeters = -6378138000
+	r.sample.VarianceSquareMillimeters = 100
+	require.NoError(t, s.Step(ctx, survey))
+	require.Equal(t, &ptp.GnssSurveyResult{
+		Coordinates:                ptp.Coordinates{LongitudeE7: -900000000},
+		HeightEllipsoidMillimeters: 1000,
+		VarianceSquareMillimeters:  100,
+		ECEF:                       &ptp.GnssSurveyECEF{YMillimeters: -6378138000},
+	}, survey.Status.CurrentEstimate)
+	require.Nil(t, survey.Status.SurveyedCoordinates)
+	require.Zero(t, r.writes, "a preliminary estimate must not be applied to the receiver")
 
 	// Recreate the session while hardware is still surveying. Do not restart it.
 	s = NewSession(r)
+	r.sample.VarianceSquareMillimeters = 64
 	require.NoError(t, s.Step(ctx, survey))
 	require.Equal(t, 1, r.starts)
+	require.Equal(t, int64(64), survey.Status.CurrentEstimate.VarianceSquareMillimeters)
 	r.sample = ublox.SurveySample{Valid: true, HasPosition: true, DurationSeconds: 10,
 		YMillimeters: -6378138245, VarianceSquareMillimeters: 9}
 	require.NoError(t, s.Step(ctx, survey))
 	require.Equal(t, 0, r.writes, "persist the coordinates before switching modes")
+	require.Nil(t, survey.Status.CurrentEstimate, "the completed sample takes the place of the preliminary estimate")
 	result := survey.Status.SurveyedCoordinates
 	require.NotNil(t, result)
 	require.Equal(t, int64(-900000000), result.LongitudeE7)
@@ -100,10 +117,14 @@ func TestSurveyTimeoutBestEffortAndResurvey(t *testing.T) {
 	r := &mockReceiver{}
 	s, survey := NewSession(r), testSurvey()
 	require.NoError(t, s.Step(ctx, survey))
-	r.sample = ublox.SurveySample{Active: true, HasPosition: true, DurationSeconds: 20,
+	r.sample = ublox.SurveySample{Active: true, HasPosition: true, DurationSeconds: 19,
 		ZMillimeters: 6356752314, VarianceSquareMillimeters: 144}
 	require.NoError(t, s.Step(ctx, survey))
+	require.NotNil(t, survey.Status.CurrentEstimate)
+	r.sample.DurationSeconds++
+	require.NoError(t, s.Step(ctx, survey))
 	require.Equal(t, ptp.GnssSurveyPhaseFailed, survey.Status.Phase)
+	require.Nil(t, survey.Status.CurrentEstimate)
 	require.Equal(t, int64(900000000), survey.Status.SurveyedCoordinates.LatitudeE7)
 	require.NoError(t, s.Step(ctx, survey))
 	require.NoError(t, s.Step(ctx, survey))
@@ -133,6 +154,25 @@ func TestSurveyTimeoutBestEffortAndResurvey(t *testing.T) {
 	require.Equal(t, 2, r.starts)
 	require.Equal(t, 2, r.writes)
 	require.Equal(t, ptp.GnssSurveyPhaseCompleted, survey.Status.Phase)
+}
+
+func TestNewSurveyStartsWithoutPreviousEstimate(t *testing.T) {
+	ctx := context.Background()
+	r := &mockReceiver{sample: ublox.SurveySample{Active: true, HasPosition: true, DurationSeconds: 6, XMillimeters: 6378137000}}
+	s, survey := NewSession(r), testSurvey()
+	require.NoError(t, s.Step(ctx, survey))
+	require.NoError(t, s.Step(ctx, survey))
+	estimate := survey.Status.CurrentEstimate.DeepCopy()
+	require.NotNil(t, estimate)
+
+	next := testSurvey()
+	next.Name += "-retry"
+	next.Spec.MinDurationSeconds = 15
+	require.NoError(t, s.Step(ctx, next))
+	require.Equal(t, 2, r.starts)
+	require.Equal(t, int64(15), r.duration)
+	require.Nil(t, next.Status.CurrentEstimate)
+	require.Equal(t, estimate, survey.Status.CurrentEstimate)
 }
 
 func TestManualOverrideAndRemoval(t *testing.T) {

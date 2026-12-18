@@ -173,6 +173,7 @@ func (m *Session) observeSurvey(ctx context.Context, s *ptp.GnssSurvey) error {
 	if err != nil {
 		return err
 	}
+	status.CurrentEstimate = nil
 	if !sample.Active && !sample.Valid && m.started.IsZero() {
 		return m.start(ctx, s) // A receiver that lost its volatile survey state can resume by starting over.
 	}
@@ -204,6 +205,8 @@ func (m *Session) observeSurvey(ctx context.Context, s *ptp.GnssSurvey) error {
 		status.Phase = ptp.GnssSurveyPhaseFailed
 		Condition(s, completeCondition, metav1.ConditionFalse, aborted, "Receiver stopped surveying without a valid result")
 	default:
+		// A running survey may not have enough observations for a usable estimate yet.
+		status.CurrentEstimate, _ = coordinates(sample)
 		status.Phase = ptp.GnssSurveyPhaseSurveying
 		Condition(s, completeCondition, metav1.ConditionFalse, "SurveyInProgress", "Receiver is collecting survey observations")
 	}
@@ -226,7 +229,8 @@ func (m *Session) start(ctx context.Context, s *ptp.GnssSurvey) error {
 }
 
 func resetSurveyStatus(s *ptp.GnssSurvey) {
-	s.Status.ProgressPercent, s.Status.CurrentDurationSeconds, s.Status.SurveyedCoordinates = nil, nil, nil
+	s.Status.ProgressPercent, s.Status.CurrentDurationSeconds = nil, nil
+	s.Status.CurrentEstimate, s.Status.SurveyedCoordinates = nil, nil
 }
 
 func (m *Session) applyFixed(ctx context.Context, fixed fixedConfig) (bool, error) {

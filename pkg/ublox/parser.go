@@ -188,7 +188,6 @@ func decodePayload(typ MessageType, lines []string) Payload {
 			MeanY:        fieldInt64(lines, "meanY", 0),
 			MeanZ:        fieldInt64(lines, "meanZ", 0),
 			MeanV:        fieldInt64(lines, "meanV", 0),
-			MeanAccuracy: fieldUint64(lines, "meanAcc"),
 			Observations: fieldUint64(lines, "obs"),
 			Valid:        fieldBool(lines, "valid"),
 			Active:       fieldBool(lines, "active"),

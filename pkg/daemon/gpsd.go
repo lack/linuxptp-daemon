@@ -456,9 +456,9 @@ func (g *GPSD) processGNSSMessage(message ublox.Message) bool {
 		g.processTimeLs(payload)
 		return false
 	case ublox.SurveyIn:
-		glog.Infof("GNSS survey-in: duration=%d meanX=%d meanY=%d meanZ=%d meanV=%d meanAccuracy=%d observations=%d valid=%t active=%t",
+		glog.Infof("GNSS survey-in: durationSeconds=%d meanECEFcm=(%d,%d,%d) varianceMM2=%d observations=%d valid=%t active=%t",
 			payload.Duration, payload.MeanX, payload.MeanY, payload.MeanZ, payload.MeanV,
-			payload.MeanAccuracy, payload.Observations, payload.Valid, payload.Active)
+			payload.Observations, payload.Valid, payload.Active)
 		return false
 	default:
 		return false
