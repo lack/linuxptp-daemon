@@ -31,7 +31,7 @@ func NewTestGpsPipeProcess(messageTag string, eventCh chan event.Event, cmd Proc
 
 // NewTestGpsdProcess returns a GPSD from NewGpsdProcess with a caller-supplied cmd.
 func NewTestGpsdProcess(serialPort, gmInterface, messageTag string, eventCh chan event.Event, cmd ProcessCmd) *GPSD {
-	g := NewGpsdProcess(serialPort, gmInterface, messageTag, nil, nil, &ptpv1.PtpProfile{}, eventCh, config.ProcessConfig{EventChannel: eventCh}).(*GPSD)
+	g := NewGpsdProcess(serialPort, gmInterface, messageTag, "", nil, nil, &ptpv1.PtpProfile{}, eventCh, config.ProcessConfig{EventChannel: eventCh}).(*GPSD)
 	g.cmd = cmd
 	return g
 }

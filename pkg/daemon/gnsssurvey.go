@@ -31,14 +31,14 @@ func (dn *Daemon) gnssSurveyGPSD() (*GPSD, error) {
 	return gpsd, nil
 }
 
-// LegacyGnssSurvey returns the effective legacy survey and resolved device from
-// the installed profile. These settings seed a CR; GPSD does not apply them.
-func (dn *Daemon) LegacyGnssSurvey() (string, ublox.SurveyInConfig, bool) {
+// HardwareConfigGnssSurvey returns the source HardwareConfig, resolved device,
+// and survey settings from the installed profile. GPSD does not apply them.
+func (dn *Daemon) HardwareConfigGnssSurvey() (hardwareConfig, device string, config ublox.SurveyInConfig, ok bool) {
 	gpsd, err := dn.gnssSurveyGPSD()
-	if err != nil || gpsd.gnssInitConfig == nil || gpsd.gnssInitConfig.SurveyIn == nil || gpsd.gnssInitConfig.SurveyIn.ObservationTime <= 0 {
-		return "", ublox.SurveyInConfig{}, false
+	if err != nil || gpsd.gnssHardwareConfig == "" || gpsd.gnssInitConfig == nil || gpsd.gnssInitConfig.SurveyIn == nil || gpsd.gnssInitConfig.SurveyIn.ObservationTime <= 0 {
+		return "", "", ublox.SurveyInConfig{}, false
 	}
-	return gpsd.SerialPort(), *gpsd.gnssInitConfig.SurveyIn, true
+	return gpsd.gnssHardwareConfig, gpsd.SerialPort(), *gpsd.gnssInitConfig.SurveyIn, true
 }
 
 // WithGnssSurveyReceiver runs one step against the active GPSD monitor. Profile

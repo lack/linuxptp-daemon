@@ -10,6 +10,7 @@ import (
 	"github.com/k8snetworkplumbingwg/linuxptp-daemon/pkg/ublox"
 	ptpv1 "github.com/k8snetworkplumbingwg/ptp-operator/api/v1"
 	ptpv2alpha1 "github.com/k8snetworkplumbingwg/ptp-operator/api/v2alpha1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // Test constants to avoid goconst warnings
@@ -272,7 +273,7 @@ func TestGetGNSSInitConfigGPSIncludesQZSS(t *testing.T) {
 	}
 	hcm := makeTestHCM(hwConfig)
 
-	config := hcm.GetGNSSInitConfig(testProfile(testProfileName))
+	config, _ := hcm.GetGNSSInitConfig(testProfile(testProfileName))
 
 	if assert.NotNil(t, config) {
 		assert.Equal(t, []ublox.Constellation{ublox.ConstellationGPS, ublox.ConstellationQZSS}, config.Constellations)
@@ -528,6 +529,7 @@ func TestGetGNSSInitConfigMapsConfiguredSettings(t *testing.T) {
 		},
 	}
 	hwConfig := ptpv2alpha1.HardwareConfig{
+		ObjectMeta: metav1.ObjectMeta{Name: "survey-hardware"},
 		Spec: ptpv2alpha1.HardwareConfigSpec{
 			RelatedPtpProfileName: testHWConfigName,
 			Profile: ptpv2alpha1.HardwareProfile{
@@ -543,7 +545,8 @@ func TestGetGNSSInitConfigMapsConfiguredSettings(t *testing.T) {
 	}
 	hcm := makeTestHCM(hwConfig)
 
-	config := hcm.GetGNSSInitConfig(testProfile(testProfileName))
+	config, source := hcm.GetGNSSInitConfig(testProfile(testProfileName))
+	assert.Equal(t, "survey-hardware", source)
 	if assert.NotNil(t, config) {
 		assert.True(t, config.AntennaVoltage)
 		assert.Equal(t, []ublox.Constellation{
@@ -563,13 +566,15 @@ func TestGetGNSSInitConfigMapsConfiguredSettings(t *testing.T) {
 
 	t.Run("omits non-positive survey-in", func(t *testing.T) {
 		gnssConfig.Init.SurveyIn.ObservationTime = 0
-		surveyConfig := hcm.GetGNSSInitConfig(testProfile(testProfileName))
+		surveyConfig, _ := hcm.GetGNSSInitConfig(testProfile(testProfileName))
 		if assert.NotNil(t, surveyConfig) {
 			assert.Nil(t, surveyConfig.SurveyIn)
 		}
 	})
 
 	t.Run("returns nil when no GNSS source is configured", func(t *testing.T) {
-		assert.Nil(t, makeTestHCM().GetGNSSInitConfig(testProfile(testProfileName)))
+		missingConfig, missingSource := makeTestHCM().GetGNSSInitConfig(testProfile(testProfileName))
+		assert.Nil(t, missingConfig)
+		assert.Empty(t, missingSource)
 	})
 }

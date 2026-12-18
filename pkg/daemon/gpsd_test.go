@@ -293,7 +293,7 @@ func TestNewGpsdProcessStoresProcessConfig(t *testing.T) {
 		EventChannel: eventCh,
 		GMThreshold:  config.Threshold{Max: 100},
 	}
-	g := NewGpsdProcess("/dev/gnss0", "ens2f0", "[ts2phc.0.config:{level}]", nil, nil, &ptpv1.PtpProfile{}, eventCh, cfg).(*GPSD)
+	g := NewGpsdProcess("/dev/gnss0", "ens2f0", "[ts2phc.0.config:{level}]", "", nil, nil, &ptpv1.PtpProfile{}, eventCh, cfg).(*GPSD)
 	g.offset = 9
 	assert.Equal(t, int64(100), g.processConfig.GMThreshold.Max)
 	assert.True(t, g.isOffsetInRange(), "offset 9 must be in range when Max is 100")

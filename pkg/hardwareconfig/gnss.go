@@ -138,12 +138,12 @@ func (hcm *HardwareConfigManager) updateGnssStatus(configName, sourceName string
 	return nil
 }
 
-// GetGNSSInitConfig returns the GNSS settings for the configured source. The
-// ublox package builds the actual commands after detecting the receiver version.
-func (hcm *HardwareConfigManager) GetGNSSInitConfig(nodeProfile *ptpv1.PtpProfile) *ublox.InitConfig {
-	config, _, _ := hcm.findGNSSSource(nodeProfile)
+// GetGNSSInitConfig returns the GNSS settings and the name of the HardwareConfig
+// that supplied them. The ublox package builds the receiver commands.
+func (hcm *HardwareConfigManager) GetGNSSInitConfig(nodeProfile *ptpv1.PtpProfile) (*ublox.InitConfig, string) {
+	config, hwConfigName, _ := hcm.findGNSSSource(nodeProfile)
 	if config == nil {
-		return nil
+		return nil, ""
 	}
 	result := &ublox.InitConfig{AntennaVoltage: config.Init.AntennaVoltage}
 	for _, constellation := range config.Init.Constellations {
@@ -170,7 +170,7 @@ func (hcm *HardwareConfigManager) GetGNSSInitConfig(nodeProfile *ptpv1.PtpProfil
 	for _, extra := range config.Init.ExtraCommands {
 		result.ExtraCommands = append(result.ExtraCommands, ublox.Command{Args: extra.Args, ReportOutput: extra.Record})
 	}
-	return result
+	return result, hwConfigName
 }
 
 // findGNSSSource locates the first GNSS source in the hardware configs for the

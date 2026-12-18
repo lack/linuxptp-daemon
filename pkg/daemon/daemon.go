@@ -1358,6 +1358,7 @@ func processConfigFor(dprocess *ptpProcess, clockType event.ClockType, eventCh c
 
 func (dn *Daemon) setupGPSDAndGPSPipe(nodeProfile *ptpv1.PtpProfile, dprocess *ptpProcess) ([]process.Process, error) {
 	var gnssInitConfig *ublox.InitConfig
+	var gnssHardwareConfig string
 	if nodeProfile.Name != nil && dn.hardwareConfigManager.ReadyHardwareConfigForProfile(*nodeProfile.Name) {
 		gnssPort, gnssErr := dn.hardwareConfigManager.GetGNSSSerialPort(nodeProfile)
 		if gnssErr != nil {
@@ -1370,7 +1371,7 @@ func (dn *Daemon) setupGPSDAndGPSPipe(nodeProfile *ptpv1.PtpProfile, dprocess *p
 			dprocess.gnssSerialPort = gnssPort
 		}
 
-		gnssInitConfig = dn.hardwareConfigManager.GetGNSSInitConfig(nodeProfile)
+		gnssInitConfig, gnssHardwareConfig = dn.hardwareConfigManager.GetGNSSInitConfig(nodeProfile)
 		glog.Infof("HardwareConfig GNSS initialization configured: %t", gnssInitConfig != nil)
 	}
 
@@ -1404,7 +1405,7 @@ func (dn *Daemon) setupGPSDAndGPSPipe(nodeProfile *ptpv1.PtpProfile, dprocess *p
 		*dn.hwconfigs = filtered
 	}
 
-	gpsdProcess := NewGpsdProcess(dprocess.gnssSerialPort, gmInterface, dprocess.messageTag, gnssInitConfig, gnssResultsFn, nodeProfile, dn.processManager.eventsIn, processConfigFor(dprocess, dprocess.clockType, dn.processManager.eventsIn))
+	gpsdProcess := NewGpsdProcess(dprocess.gnssSerialPort, gmInterface, dprocess.messageTag, gnssHardwareConfig, gnssInitConfig, gnssResultsFn, nodeProfile, dn.processManager.eventsIn, processConfigFor(dprocess, dprocess.clockType, dn.processManager.eventsIn))
 
 	// init gpspipe
 	gpsPipeProcess := NewGpsPipeProcess(dprocess.messageTag, nodeProfile, dn.processManager.eventsIn, dprocess.configName)

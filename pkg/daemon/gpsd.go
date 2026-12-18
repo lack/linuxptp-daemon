@@ -52,6 +52,7 @@ type GPSD struct {
 	processConfig        config.ProcessConfig
 	gmInterface          string
 	messageTag           string
+	gnssHardwareConfig   string                 // HardwareConfig that supplied gnssInitConfig
 	gnssInitConfig       *ublox.InitConfig      // optional HardwareConfig GNSS configuration
 	gnssResultsFn        func(results []string) // callback to store GNSS init results
 	gpsdSession          *gpsdlib.Session
@@ -75,7 +76,7 @@ type GPSD struct {
 }
 
 // NewGpsdProcess creates a new GPSD process instance.
-func NewGpsdProcess(serialPort string, gmInterface string, messageTag string, gnssInitConfig *ublox.InitConfig, gnssResultsFn func(results []string), nodeProfile *ptpv1.PtpProfile, eventCh chan event.Event, processCfg config.ProcessConfig) process.Process {
+func NewGpsdProcess(serialPort string, gmInterface string, messageTag string, gnssHardwareConfig string, gnssInitConfig *ublox.InitConfig, gnssResultsFn func(results []string), nodeProfile *ptpv1.PtpProfile, eventCh chan event.Event, processCfg config.ProcessConfig) process.Process {
 	monitorCtx, monitorCancel := context.WithCancel(context.Background())
 
 	cmdLine := fmt.Sprintf("/usr/local/sbin/%s -p -n -S 2947 -N %s", event.GpsdProcessName, serialPort)
@@ -87,22 +88,23 @@ func NewGpsdProcess(serialPort string, gmInterface string, messageTag string, gn
 	}
 
 	return &GPSD{
-		name:           event.GpsdProcessName,
-		cmdLine:        cmdLine,
-		cmd:            NewExecCmd(exec.Command(args[0], args[1:]...)),
-		serialPort:     serialPort,
-		gmInterface:    gmInterface,
-		stopped:        false,
-		messageTag:     messageTag,
-		gnssInitConfig: gnssInitConfig,
-		gnssResultsFn:  gnssResultsFn,
-		cmdRunner:      exec.CommandContext,
-		monitorCtx:     monitorCtx,
-		monitorCancel:  monitorCancel,
-		eventCh:        eventCh,
-		processConfig:  processCfg,
-		profile:        nodeProfile,
-		conditions:     map[process.Action]process.Condition{},
+		name:               event.GpsdProcessName,
+		cmdLine:            cmdLine,
+		cmd:                NewExecCmd(exec.Command(args[0], args[1:]...)),
+		serialPort:         serialPort,
+		gmInterface:        gmInterface,
+		stopped:            false,
+		messageTag:         messageTag,
+		gnssHardwareConfig: gnssHardwareConfig,
+		gnssInitConfig:     gnssInitConfig,
+		gnssResultsFn:      gnssResultsFn,
+		cmdRunner:          exec.CommandContext,
+		monitorCtx:         monitorCtx,
+		monitorCancel:      monitorCancel,
+		eventCh:            eventCh,
+		processConfig:      processCfg,
+		profile:            nodeProfile,
+		conditions:         map[process.Action]process.Condition{},
 	}
 }
 

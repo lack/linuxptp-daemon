@@ -17,6 +17,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -32,7 +33,7 @@ const surveyPollInterval = 5 * time.Second
 // GnssSurveyHardware provides exclusive access to a matching daemon-managed receiver.
 type GnssSurveyHardware interface {
 	WithGnssSurveyReceiver(context.Context, string, func(context.Context, *gnsssurvey.Session) error) error
-	LegacyGnssSurvey() (device string, config ublox.SurveyInConfig, ok bool)
+	HardwareConfigGnssSurvey() (hardwareConfig, device string, config ublox.SurveyInConfig, ok bool)
 }
 
 // GnssSurveyReconciler runs only surveys assigned to the local node.
@@ -47,7 +48,7 @@ type GnssSurveyReconciler struct {
 // +kubebuilder:rbac:groups=ptp.openshift.io,resources=gnsssurveys,verbs=create;get;list;watch
 // +kubebuilder:rbac:groups=ptp.openshift.io,resources=gnsssurveys/status,verbs=get;patch
 
-// Reconcile migrates legacy settings and advances the newest survey for each local device.
+// Reconcile creates missing HardwareConfig surveys and advances the newest survey for each local device.
 func (r *GnssSurveyReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Result, error) {
 	// Read the latest set and its checkpoints directly before selecting any
 	// receiver writer or deciding that a legacy survey needs to be created.
@@ -71,7 +72,7 @@ func (r *GnssSurveyReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (c
 			newest[device] = survey
 		}
 	}
-	stepErr := r.ensureLegacySurvey(ctx, surveys.Items)
+	stepErr := r.ensureHardwareConfigSurvey(ctx, surveys.Items)
 	for _, survey := range newest {
 		before := survey.DeepCopy()
 		stepErr = errors.Join(stepErr, r.reconcileSurvey(ctx, survey))
@@ -82,14 +83,14 @@ func (r *GnssSurveyReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (c
 	return ctrl.Result{RequeueAfter: surveyPollInterval}, stepErr
 }
 
-func (r *GnssSurveyReconciler) ensureLegacySurvey(ctx context.Context, surveys []ptp.GnssSurvey) error {
-	name, legacy, ok := r.Hardware.LegacyGnssSurvey()
+func (r *GnssSurveyReconciler) ensureHardwareConfigSurvey(ctx context.Context, surveys []ptp.GnssSurvey) error {
+	hwConfig, name, config, ok := r.Hardware.HardwareConfigGnssSurvey()
 	if !ok {
 		return nil
 	}
 	device, ok := surveyDevice(name)
 	if !ok {
-		return fmt.Errorf("cannot migrate HardwareConfig survey: invalid GNSS device name %q", name)
+		return fmt.Errorf("cannot create survey from HardwareConfig %q: invalid GNSS device name %q", hwConfig, name)
 	}
 	for i := range surveys {
 		if other, valid := surveyDevice(surveys[i].Spec.DeviceName); valid && other == device && surveys[i].Spec.NodeName == r.NodeName {
@@ -97,14 +98,12 @@ func (r *GnssSurveyReconciler) ensureLegacySurvey(ctx context.Context, surveys [
 			return nil
 		}
 	}
-	duration, accuracy := int64(legacy.ObservationTime), int64(legacy.AccuracyMeters)
+	duration, accuracy := int64(config.ObservationTime), int64(config.AccuracyMeters)
 	if accuracy < 0 || accuracy > math.MaxUint32/10000 || !ublox.SupportsSurveyParameters(duration, accuracy*1000) {
-		return fmt.Errorf("cannot migrate HardwareConfig survey for %s: parameters exceed receiver range", device)
+		return fmt.Errorf("cannot create survey from HardwareConfig %q for %s: parameters exceed receiver range", hwConfig, device)
 	}
-	// A stable name makes retries and overlapping daemon pods idempotent.
-	key := sha256.Sum256([]byte(r.NodeName + ":" + device))
 	survey := &ptp.GnssSurvey{
-		ObjectMeta: metav1.ObjectMeta{Namespace: r.Namespace, Name: fmt.Sprintf("legacy-gnss-%x", key[:10])},
+		ObjectMeta: metav1.ObjectMeta{Namespace: r.Namespace, Name: hardwareConfigSurveyName(hwConfig, r.NodeName, device)},
 		Spec: ptp.GnssSurveySpec{
 			NodeName: r.NodeName, DeviceName: device, MinDurationSeconds: duration, AccLimitMillimeters: accuracy * 1000,
 			// Legacy HardwareConfig set the receiver's minimum duration, not a hard timeout.
@@ -112,9 +111,25 @@ func (r *GnssSurveyReconciler) ensureLegacySurvey(ctx context.Context, surveys [
 		},
 	}
 	if err := r.Create(ctx, survey); err != nil && !apierrors.IsAlreadyExists(err) {
-		return fmt.Errorf("create GnssSurvey from HardwareConfig for %s: %w", device, err)
+		return fmt.Errorf("create GnssSurvey from HardwareConfig %q for %s: %w", hwConfig, device, err)
 	}
 	return nil
+}
+
+func hardwareConfigSurveyName(hwConfig, node, device string) string {
+	// Hash the full identity to distinguish devices and ambiguous or truncated
+	// prefixes. The name stays stable across retries and overlapping daemon pods.
+	key := sha256.Sum256([]byte(hwConfig + "\x00" + node + "\x00" + device))
+	const hashBytes = 10
+	const budget = validation.DNS1123SubdomainMaxLength - 2*hashBytes - 2 // two separators
+	if len(hwConfig)+len(node) > budget {
+		// Keep a readable prefix of both names; let a long name use space the
+		// other does not need. Trim separators if a cut lands on one.
+		hwLen := min(len(hwConfig), budget-min(len(node), budget/2))
+		hwConfig = strings.TrimRight(hwConfig[:hwLen], "-.")
+		node = strings.TrimRight(node[:min(len(node), budget-hwLen)], "-.")
+	}
+	return fmt.Sprintf("%s-%s-%x", hwConfig, node, key[:hashBytes])
 }
 
 func (r *GnssSurveyReconciler) reconcileSurvey(ctx context.Context, survey *ptp.GnssSurvey) error {

@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -31,11 +33,11 @@ func (h *surveyHardwareStub) WithGnssSurveyReceiver(ctx context.Context, device 
 	return fn(ctx, h.session)
 }
 
-func (h *surveyHardwareStub) LegacyGnssSurvey() (string, ublox.SurveyInConfig, bool) {
+func (h *surveyHardwareStub) HardwareConfigGnssSurvey() (string, string, ublox.SurveyInConfig, bool) {
 	if h.legacy == nil {
-		return "", ublox.SurveyInConfig{}, false
+		return "", "", ublox.SurveyInConfig{}, false
 	}
-	return "/dev/gnss0", *h.legacy, true
+	return "gnss-hardware", "/dev/gnss0", *h.legacy, true
 }
 
 type surveyReceiverStub struct {
@@ -185,7 +187,7 @@ func TestLegacySettingsReuseCompletedSurveyAtStartup(t *testing.T) {
 	require.Equal(t, ptp.GnssSurveyPhaseCompleted, survey.Status.Phase)
 }
 
-func TestMigrateLegacyGnssSurveyWhenMissing(t *testing.T) {
+func TestCreateHardwareConfigGnssSurveyWhenMissing(t *testing.T) {
 	ctx := context.Background()
 	c := &gnssSurveyClient{objects: map[string]*ptp.GnssSurvey{}}
 	receiver := &surveyReceiverStub{}
@@ -202,7 +204,7 @@ func TestMigrateLegacyGnssSurveyWhenMissing(t *testing.T) {
 	require.Len(t, c.objects, 1)
 	require.Zero(t, receiver.starts, "create the CR before issuing hardware commands")
 	for name, survey := range c.objects {
-		require.Contains(t, name, "legacy-gnss-")
+		require.True(t, strings.HasPrefix(name, "gnss-hardware-worker-0-"), "unexpected name: %s", name)
 		require.Equal(t, r.Namespace, survey.Namespace)
 		require.Equal(t, ptp.GnssSurveySpec{NodeName: "worker-0", DeviceName: "/dev/gnss0",
 			MinDurationSeconds: 600, MaxDurationSeconds: math.MaxUint32, AccLimitMillimeters: 5000}, survey.Spec)
@@ -211,4 +213,27 @@ func TestMigrateLegacyGnssSurveyWhenMissing(t *testing.T) {
 	step()
 	require.Equal(t, 1, c.creates)
 	require.Equal(t, 1, receiver.starts)
+
+	// The same HardwareConfig and receiver path on another node get a separate CR.
+	r.NodeName = "worker-1"
+	step()
+	require.Equal(t, 2, c.creates)
+	require.Len(t, c.objects, 2)
+	name := hardwareConfigSurveyName("gnss-hardware", "worker-1", "/dev/gnss0")
+	require.Contains(t, c.objects, name)
+	require.Equal(t, "worker-1", c.objects[name].Spec.NodeName)
+}
+
+func TestHardwareConfigSurveyName(t *testing.T) {
+	const device = "/dev/gnss0"
+	hwConfig := strings.Repeat("gnss-config.", 12) + "config"
+	node := strings.Repeat("worker-zone.", 12) + "node"
+	name := hardwareConfigSurveyName(hwConfig, node, device)
+	require.Empty(t, validation.IsDNS1123Subdomain(name))
+	require.True(t, strings.HasPrefix(name, "gnss-config."))
+	require.Contains(t, name, "-worker-zone.")
+	require.Equal(t, name, hardwareConfigSurveyName(hwConfig, node, device))
+	require.NotEqual(t, name, hardwareConfigSurveyName(hwConfig, node, "/dev/gnss1"))
+	require.NotEqual(t, name, hardwareConfigSurveyName(hwConfig, node+"2", device))
+	require.NotEqual(t, name, hardwareConfigSurveyName(hwConfig+"2", node, device))
 }

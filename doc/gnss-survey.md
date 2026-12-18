@@ -17,8 +17,11 @@ use a new resource to target a different node/device.
 
 If an active `HardwareConfig` specifies `gnssConfig.init.survey` with a positive
 observation time, the daemon creates a `GnssSurvey` for the resolved node and
-device only when no survey exists for that target. It uses the legacy observation
-time as the minimum duration and converts the accuracy from meters to millimeters.
+device only when no survey exists for that target. The generated name includes
+the HardwareConfig and node names plus a stable suffix that distinguishes
+receivers. An existing survey keeps its name. The daemon uses the HardwareConfig
+observation time as the minimum duration and converts the accuracy from meters
+to millimeters.
 The generated survey has the largest supported timeout because the legacy
 commands did not enforce a timeout. Existing surveys aren't changed by edits to
 the legacy settings; edit the `GnssSurvey` directly. If more than one resource
