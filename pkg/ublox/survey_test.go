@@ -74,8 +74,8 @@ func TestSurveyCommandsRequireValsetACK(t *testing.T) {
 		calls = append(calls, cmd.Args)
 		summaries = append(summaries, cmd.logDescription)
 		for _, message := range ParseMessages([]string{
-			"UBX-ACK-NAK:", " NAK to CFG-MSG (x06:x01)",
-			"UBX-ACK-ACK:", " ACK to CFG-VALSET (x06:x8a)",
+			"UBX-ACK-NAK:", "  NAK to Class x06 (CFG) ID x01 (MSG)",
+			"UBX-ACK-ACK:", "  ACK to Class x06 (CFG) ID x8a (VALSET)",
 		}) {
 			u.broker.Publish(message)
 		}
@@ -94,4 +94,18 @@ func TestSurveyCommandsRequireValsetACK(t *testing.T) {
 			"CFG-TMODE-LON=-456, CFG-TMODE-LON_HP=0, CFG-TMODE-HEIGHT=-124, CFG-TMODE-HEIGHT_HP=-50, " +
 			"CFG-TMODE-FIXED_POS_ACC=30, CFG-TMODE-MODE=2",
 	}, summaries)
+}
+
+func TestSurveyCommandReportsValsetNAK(t *testing.T) {
+	u := &UBlox{broker: newMessageBroker()}
+	r := u.SurveyReceiver("/dev/ttyGNSS0")
+	r.runner.issueFn = func(context.Context, Command) (<-chan error, error) {
+		for _, message := range ParseMessages([]string{"UBX-ACK-NAK:", "  NAK to Class x06 (CFG) ID x8a (VALSET)"}) {
+			u.broker.Publish(message)
+		}
+		return nil, nil
+	}
+	var nak *CommandNAKError
+	require.ErrorAs(t, r.StopSurvey(context.Background()), &nak)
+	require.Equal(t, 1, nak.Count)
 }

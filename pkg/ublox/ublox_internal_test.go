@@ -252,6 +252,24 @@ func TestParserDecodesAckMessages(t *testing.T) {
 	}
 }
 
+func TestParserDecodesGPSDAckFormats(t *testing.T) {
+	for _, tc := range []struct {
+		header string
+		body   string
+		want   Payload
+	}{
+		{"UBX-ACK-ACK:", "  ACK to Class x06 (CFG) ID x8a (VALSET)", AckAck{ClassID: 0x06, MessageID: 0x8a}},
+		{"UBX-ACK-NAK:", "  NAK to Class x06 (CFG) ID x8a (VALSET)", AckNak{ClassID: 0x06, MessageID: 0x8a}},
+		{"UBX-ACK-ACK:", "  ACK to CFG-VALSET (x06:x8a)", AckAck{ClassID: 0x06, MessageID: 0x8a}},
+	} {
+		p := newParser()
+		require.Empty(t, p.feed(tc.header))
+		messages := p.feed(tc.body)
+		require.Len(t, messages, 1, "the complete ACK must be emitted without waiting for another message")
+		require.Equal(t, tc.want, messages[0].Payload)
+	}
+}
+
 // TestParserHandlesMalformedNavFields verifies malformed navigation fields use safe fallbacks.
 func TestParserHandlesMalformedNavFields(t *testing.T) {
 	parser := newParser()

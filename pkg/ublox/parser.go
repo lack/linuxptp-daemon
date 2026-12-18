@@ -204,12 +204,15 @@ func decodePayload(typ MessageType, lines []string) Payload {
 	}
 }
 
-// ackIDs accepts both explicit fields and the gpsd rendering of ACK/NAK.
+// ackIDs accepts explicit fields and the GPSD renderings of ACK/NAK.
 func ackIDs(lines []string) (uint8, uint8, bool) {
-	class, classOK := fieldUint64Value(lines, "clsID")
-	id, idOK := fieldUint64Value(lines, "msgID")
-	if classOK && idOK && class <= 255 && id <= 255 {
-		return uint8(class), uint8(id), true
+	for _, keys := range [][2]string{{"clsID", "msgID"}, {"Class", "ID"}} {
+		// GPSD 3.26.1 uses "ACK to Class x06 (CFG) ID x8a (VALSET)".
+		class, classOK := fieldUint64Value(lines, keys[0])
+		id, idOK := fieldUint64Value(lines, keys[1])
+		if classOK && idOK && class <= 255 && id <= 255 {
+			return uint8(class), uint8(id), true
+		}
 	}
 	for _, line := range lines {
 		for _, token := range strings.Fields(line) {
