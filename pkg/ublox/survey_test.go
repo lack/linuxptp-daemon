@@ -69,8 +69,10 @@ func TestSurveyCommandsRequireValsetACK(t *testing.T) {
 	u := &UBlox{broker: newMessageBroker()}
 	r := u.SurveyReceiver("/dev/ttyGNSS0")
 	var calls [][]string
+	var summaries []string
 	r.runner.issueFn = func(_ context.Context, cmd Command) (<-chan error, error) {
 		calls = append(calls, cmd.Args)
+		summaries = append(summaries, cmd.logDescription)
 		for _, message := range ParseMessages([]string{
 			"UBX-ACK-NAK:", " NAK to CFG-MSG (x06:x01)",
 			"UBX-ACK-ACK:", " ACK to CFG-VALSET (x06:x8a)",
@@ -85,4 +87,11 @@ func TestSurveyCommandsRequireValsetACK(t *testing.T) {
 	require.NoError(t, r.SetFixed(context.Background(), FixedPosition{LatitudeE7: 123, LongitudeE7: -456, HeightMillimeters: -1245}, 30))
 	require.Equal(t, []string{"-c", "06,8a,00,01,00,00,02,00,03,20,01,09,00,03,40,7b,00,00,00,0c,00,03,20,00," +
 		"0a,00,03,40,38,fe,ff,ff,0d,00,03,20,00,0b,00,03,40,84,ff,ff,ff,0e,00,03,20,ce,0f,00,03,40,1e,00,00,00,01,00,03,20,02"}, calls[2])
+	require.Equal(t, []string{
+		"UBX-CFG-VALSET (RAM): CFG-TMODE-MODE=0",
+		"UBX-CFG-VALSET (RAM): CFG-TMODE-SVIN_MIN_DUR=10, CFG-TMODE-SVIN_ACC_LIMIT=150, CFG-TMODE-MODE=1",
+		"UBX-CFG-VALSET (RAM): CFG-TMODE-POS_TYPE=1, CFG-TMODE-LAT=123, CFG-TMODE-LAT_HP=0, " +
+			"CFG-TMODE-LON=-456, CFG-TMODE-LON_HP=0, CFG-TMODE-HEIGHT=-124, CFG-TMODE-HEIGHT_HP=-50, " +
+			"CFG-TMODE-FIXED_POS_ACC=30, CFG-TMODE-MODE=2",
+	}, summaries)
 }

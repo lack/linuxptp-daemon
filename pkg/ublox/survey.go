@@ -32,6 +32,20 @@ const (
 	cfgSurveyAccuracy uint32 = 0x40030011
 )
 
+var cfgTimeModeKeyNames = map[uint32]string{
+	cfgTimeMode:       timeModeKey,
+	cfgPositionType:   "CFG-TMODE-POS_TYPE",
+	cfgLatitude:       "CFG-TMODE-LAT",
+	cfgLongitude:      "CFG-TMODE-LON",
+	cfgHeight:         "CFG-TMODE-HEIGHT",
+	cfgLatitudeHP:     "CFG-TMODE-LAT_HP",
+	cfgLongitudeHP:    "CFG-TMODE-LON_HP",
+	cfgHeightHP:       "CFG-TMODE-HEIGHT_HP",
+	cfgFixedAccuracy:  "CFG-TMODE-FIXED_POS_ACC",
+	cfgSurveyDuration: "CFG-TMODE-SVIN_MIN_DUR",
+	cfgSurveyAccuracy: "CFG-TMODE-SVIN_ACC_LIMIT",
+}
+
 // SurveySample represents TIM-SVIN telemetry in API units.
 type SurveySample struct {
 	DurationSeconds                          int64
@@ -119,7 +133,9 @@ func (r *SurveyReceiver) setRAM(ctx context.Context, items ...configValue) error
 	// multiple -z options produce one packet or one packet per key.
 	// -c takes class, ID and payload; ubxtool supplies length and checksum.
 	data := []byte{0x06, 0x8a, 0, 1, 0, 0} // version 0; RAM only
+	settings := make([]string, 0, len(items))
 	for _, item := range items {
+		settings = append(settings, fmt.Sprintf("%s=%d", cfgTimeModeKeyNames[item.key], item.value))
 		data = binary.LittleEndian.AppendUint32(data, item.key)
 		if item.key>>28 == 2 { // key size ID 2 is a one-byte value
 			data = append(data, byte(item.value))
@@ -131,7 +147,10 @@ func (r *SurveyReceiver) setRAM(ctx context.Context, items ...configValue) error
 	for _, b := range data {
 		hex = append(hex, fmt.Sprintf("%02x", b))
 	}
-	_, err := r.runner.runContext(ctx, Command{Args: []string{"-c", strings.Join(hex, ",")}})
+	_, err := r.runner.runContext(ctx, Command{
+		Args:           []string{"-c", strings.Join(hex, ",")},
+		logDescription: "UBX-CFG-VALSET (RAM): " + strings.Join(settings, ", "),
+	})
 	return err
 }
 

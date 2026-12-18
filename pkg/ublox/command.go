@@ -70,8 +70,9 @@ func defaultExecCommand(args ...string) ([]byte, error) {
 // Note that the Args may include multiple repeated commands as a batch, such
 // as multiple '-z ...' arguments or combinations of '-d ...' and '-e ...' arguments.
 type Command struct {
-	ReportOutput bool     `json:"reportOutput"`
-	Args         []string `json:"args"`
+	ReportOutput   bool     `json:"reportOutput"`
+	Args           []string `json:"args"`
+	logDescription string   // optional human-readable summary for raw commands
 }
 
 // CommandNAKError indicates that ubxtool ran successfully but the receiver
@@ -148,7 +149,12 @@ func (r *CommandRunner) issueCommand(ctx context.Context, cmd Command) (<-chan e
 	if r.gpsdSource != "" {
 		args = append(args, r.gpsdSource)
 	}
-	glog.Infof("ubxtool: running %s", strings.Join(args, " "))
+	if cmd.logDescription != "" {
+		glog.Infof("ubxtool: %s (GPSD source: %s)", cmd.logDescription, r.gpsdSource)
+		glog.V(4).Infof("ubxtool: running %s", strings.Join(args, " "))
+	} else {
+		glog.Infof("ubxtool: running %s", strings.Join(args, " "))
+	}
 	process := exec.CommandContext(ctx, UBXCommand, args...)
 	if err := process.Start(); err != nil {
 		return nil, err
